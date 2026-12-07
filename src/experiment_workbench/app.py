@@ -1,0 +1,727 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from datetime import datetime, timezone
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+from typing import Callable
+
+from experiment_workbench import __version__
+from experiment_workbench.core.engine_manager import EngineManager, EngineSetupError
+from experiment_workbench.core.event_log import EventLog
+from experiment_workbench.core.model_inspector import ModelInspection, inspect_model_directory
+from experiment_workbench.core.paths import app_data_dir, resource_path
+from experiment_workbench.core.settings import SettingsStore
+from experiment_workbench.core.system_probe import collect_system_info
+
+
+BG = "#17131d"
+PANEL = "#241d2b"
+PANEL_ALT = "#2d2435"
+PANEL_SOFT = "#35283a"
+TEXT = "#f6edf3"
+MUTED = "#b8a8b7"
+ROSE = "#e6a1c0"
+ROSE_DARK = "#b96f94"
+MINT = "#9fd4c2"
+GOLD = "#e7c58a"
+RED = "#e58f98"
+
+
+class ExperimentWorkbench(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("Experiment Workbench — Velvet Lab")
+        self.geometry("1180x780")
+        self.minsize(1000, 680)
+        self.configure(bg=BG)
+        self.option_add("*Font", ("Segoe UI", 10))
+
+        self.settings_store = SettingsStore()
+        self.settings = self.settings_store.load()
+        self.events = EventLog()
+        self.engine = EngineManager()
+        self.model_path = tk.StringVar(value=self.settings.get("model_path", ""))
+        self.status_var = tk.StringVar(value="Лаборатория готова к работе")
+        self.progress_var = tk.DoubleVar(value=0)
+        self.log_lines: list[str] = []
+        self.last_inspection: ModelInspection | None = None
+        self.page = "overview"
+        self._setup_style()
+        self._build_shell()
+        self.show_page("overview")
+        self.events.write("application_started", {"version": __version__})
+        self.refresh_status()
+
+    def _setup_style(self) -> None:
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(
+            "Velvet.Horizontal.TProgressbar",
+            troughcolor=PANEL_ALT,
+            background=ROSE,
+            bordercolor=PANEL_ALT,
+            lightcolor=ROSE,
+            darkcolor=ROSE_DARK,
+        )
+
+    def _build_shell(self) -> None:
+        shell = tk.Frame(self, bg=BG)
+        shell.pack(fill="both", expand=True)
+
+        sidebar = tk.Frame(shell, bg="#201927", width=224)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+
+        brand = tk.Frame(sidebar, bg="#201927")
+        brand.pack(fill="x", padx=20, pady=(24, 26))
+        tk.Label(
+            brand, text="♡", bg="#201927", fg=ROSE, font=("Segoe UI", 25, "bold")
+        ).pack(anchor="w")
+        tk.Label(
+            brand, text="VELVET LAB", bg="#201927", fg=TEXT,
+            font=("Segoe UI Semibold", 15),
+        ).pack(anchor="w")
+        tk.Label(
+            brand, text="curiosity looks good on you", bg="#201927",
+            fg=MUTED, font=("Segoe UI", 8),
+        ).pack(anchor="w", pady=(3, 0))
+
+        self.nav_buttons: dict[str, tk.Button] = {}
+        nav_items = [
+            ("overview", "⌂", "Обзор"),
+            ("model", "◈", "Модель"),
+            ("experiments", "✧", "Эксперименты"),
+            ("results", "▤", "Результаты"),
+            ("journal", "☷", "Журнал"),
+        ]
+        for key, symbol, label in nav_items:
+            button = tk.Button(
+                sidebar,
+                text=f"  {symbol}    {label}",
+                anchor="w",
+                command=lambda selected=key: self.show_page(selected),
+                bg="#201927",
+                fg=MUTED,
+                activebackground=PANEL_SOFT,
+                activeforeground=TEXT,
+                relief="flat",
+                bd=0,
+                padx=16,
+                pady=12,
+                font=("Segoe UI", 10),
+                cursor="hand2",
+            )
+            button.pack(fill="x", padx=12, pady=2)
+            self.nav_buttons[key] = button
+
+        footer = tk.Frame(sidebar, bg="#201927")
+        footer.pack(side="bottom", fill="x", padx=20, pady=20)
+        tk.Label(
+            footer, text="LOCAL RESEARCH ONLY", bg="#201927",
+            fg="#8f7e91", font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            footer, text=f"Version {__version__}", bg="#201927",
+            fg="#8f7e91", font=("Segoe UI", 8),
+        ).pack(anchor="w", pady=(4, 0))
+
+        main = tk.Frame(shell, bg=BG)
+        main.pack(side="left", fill="both", expand=True)
+        header = tk.Frame(main, bg=BG)
+        header.pack(fill="x", padx=30, pady=(24, 14))
+        self.page_title = tk.Label(
+            header, text="Обзор", bg=BG, fg=TEXT,
+            font=("Segoe UI Semibold", 22),
+        )
+        self.page_title.pack(anchor="w")
+        self.page_subtitle = tk.Label(
+            header, text="Тихое место для больших вопросов.", bg=BG,
+            fg=MUTED, font=("Segoe UI", 10),
+        )
+        self.page_subtitle.pack(anchor="w", pady=(4, 0))
+
+        self.body = tk.Frame(main, bg=BG)
+        self.body.pack(fill="both", expand=True, padx=30, pady=(4, 14))
+
+        statusbar = tk.Frame(main, bg="#211a28", height=38)
+        statusbar.pack(fill="x", side="bottom")
+        statusbar.pack_propagate(False)
+        tk.Label(
+            statusbar, textvariable=self.status_var, bg="#211a28",
+            fg=MUTED, font=("Segoe UI", 9),
+        ).pack(side="left", padx=18, pady=8)
+        self.engine_badge = tk.Label(
+            statusbar, text="ML Engine: не подготовлен", bg="#211a28",
+            fg=GOLD, font=("Segoe UI", 9, "bold"),
+        )
+        self.engine_badge.pack(side="right", padx=18)
+
+    def _card(self, parent: tk.Widget, title: str, subtitle: str | None = None) -> tk.Frame:
+        card = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground="#3b2e40")
+        tk.Label(
+            card, text=title, bg=PANEL, fg=TEXT,
+            font=("Segoe UI Semibold", 12),
+        ).pack(anchor="w", padx=18, pady=(15, 2))
+        if subtitle:
+            tk.Label(
+                card, text=subtitle, bg=PANEL, fg=MUTED,
+                font=("Segoe UI", 9), wraplength=560, justify="left",
+            ).pack(anchor="w", padx=18, pady=(0, 10))
+        return card
+
+    def _button(
+        self, parent: tk.Widget, label: str, command: Callable[[], None],
+        primary: bool = False, compact: bool = False,
+    ) -> tk.Button:
+        return tk.Button(
+            parent,
+            text=label,
+            command=command,
+            bg=ROSE_DARK if primary else PANEL_SOFT,
+            fg="#1c1420" if primary else TEXT,
+            activebackground=ROSE if primary else "#49364c",
+            activeforeground="#1c1420" if primary else TEXT,
+            relief="flat",
+            bd=0,
+            padx=14 if compact else 18,
+            pady=8 if compact else 10,
+            font=("Segoe UI Semibold", 9 if compact else 10),
+            cursor="hand2",
+        )
+
+    def show_page(self, page: str) -> None:
+        self.page = page
+        for child in self.body.winfo_children():
+            child.destroy()
+        for key, button in self.nav_buttons.items():
+            button.configure(
+                bg=PANEL_SOFT if key == page else "#201927",
+                fg=TEXT if key == page else MUTED,
+            )
+
+        titles = {
+            "overview": ("Обзор", "Тихое место для больших вопросов."),
+            "model": ("Модель", "Выбираем модель. Не трогаем её исходные файлы."),
+            "experiments": ("Эксперименты", "От первого прохода до причинных вмешательств."),
+            "results": ("Результаты", "Каждый запуск сохраняется отдельно и воспроизводимо."),
+            "journal": ("Журнал", "Технические события без лишнего содержимого."),
+        }
+        title, subtitle = titles[page]
+        self.page_title.configure(text=title)
+        self.page_subtitle.configure(text=subtitle)
+        getattr(self, f"_page_{page}")()
+
+    def _page_overview(self) -> None:
+        top = tk.Frame(self.body, bg=BG)
+        top.pack(fill="x")
+        welcome = self._card(
+            top,
+            "Добро пожаловать в Velvet Lab  ♡",
+            "Здесь мы будем искать не красивые слова о чувствах, а проверяемые "
+            "вычислительные сигналы внутри языковых моделей.",
+        )
+        welcome.pack(fill="x", pady=(0, 14))
+        tk.Label(
+            welcome, text="Начнём спокойно: проверим оборудование, выберем модель "
+            "и подготовим исследовательский движок.",
+            bg=PANEL, fg=ROSE, font=("Segoe UI", 10, "italic"),
+        ).pack(anchor="w", padx=18, pady=(0, 16))
+
+        columns = tk.Frame(self.body, bg=BG)
+        columns.pack(fill="both", expand=True)
+        columns.columnconfigure(0, weight=1)
+        columns.columnconfigure(1, weight=1)
+
+        system_card = self._card(columns, "Состояние системы")
+        system_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8), pady=4)
+        system = collect_system_info()
+        gpu = system.gpus[0] if system.gpus else None
+        gpu_text = (
+            f"{gpu.name} · {gpu.memory_total_mb} MB VRAM"
+            if gpu and gpu.memory_total_mb
+            else (gpu.name if gpu else "NVIDIA GPU не обнаружена через nvidia-smi")
+        )
+        ram_text = (
+            f"{system.ram_available_gb} / {system.ram_total_gb} GB доступно"
+            if system.ram_total_gb is not None
+            else "Сведения о RAM недоступны"
+        )
+        self._info_line(system_card, "Видеокарта", gpu_text)
+        self._info_line(system_card, "Оперативная память", ram_text)
+        self._info_line(system_card, "Операционная система", system.operating_system)
+        for note in system.notes:
+            tk.Label(system_card, text=note, bg=PANEL, fg=GOLD, wraplength=440,
+                     justify="left", font=("Segoe UI", 8)).pack(anchor="w", padx=18, pady=(4, 10))
+
+        model_card = self._card(columns, "Текущая модель")
+        model_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0), pady=4)
+        entry = tk.Entry(
+            model_card, textvariable=self.model_path, bg="#17131d", fg=TEXT,
+            insertbackground=TEXT, relief="flat", font=("Segoe UI", 9),
+        )
+        entry.pack(fill="x", padx=18, pady=(10, 8), ipady=9)
+        actions = tk.Frame(model_card, bg=PANEL)
+        actions.pack(fill="x", padx=18, pady=(0, 14))
+        self._button(actions, "Выбрать папку", self.choose_model, compact=True).pack(side="left")
+        self._button(actions, "Проверить", self.inspect_model, primary=True, compact=True).pack(
+            side="left", padx=(8, 0)
+        )
+        self.model_status = tk.Label(
+            model_card, text="Модель пока не выбрана.", bg=PANEL, fg=MUTED,
+            justify="left", wraplength=440, font=("Segoe UI", 9),
+        )
+        self.model_status.pack(anchor="w", padx=18, pady=(0, 16))
+
+        engine_card = self._card(
+            self.body,
+            "Исследовательский движок",
+            "Изолированный Python 3.11 + PyTorch + Transformers. Установка запускается "
+            "только по твоей кнопке и не меняет системный Python.",
+        )
+        engine_card.pack(fill="x", pady=(14, 0))
+        engine_actions = tk.Frame(engine_card, bg=PANEL)
+        engine_actions.pack(fill="x", padx=18, pady=(0, 16))
+        self._button(
+            engine_actions, "Подготовить ML Engine", self.install_engine, primary=True
+        ).pack(side="left")
+        self._button(
+            engine_actions, "Проверить готовность", self.refresh_status
+        ).pack(side="left", padx=(8, 0))
+        self.progress = ttk.Progressbar(
+            engine_card, variable=self.progress_var, maximum=100,
+            style="Velvet.Horizontal.TProgressbar",
+        )
+        self.progress.pack(fill="x", padx=18, pady=(0, 8))
+        self.progress.configure(mode="indeterminate")
+        self.progress.stop()
+
+        note = tk.Label(
+            self.body,
+            text="Модельные веса не входят в приложение. Их можно хранить где угодно "
+            "и подключать через выбор папки.",
+            bg=BG, fg=MUTED, font=("Segoe UI", 9),
+        )
+        note.pack(anchor="w", pady=(12, 0))
+
+    def _page_model(self) -> None:
+        card = self._card(
+            self.body, "Локальная модель",
+            "Для первого этапа используем каталог Hugging Face Transformers. "
+            "Поддержка GGUF не входит в текущий план.",
+        )
+        card.pack(fill="x")
+        entry = tk.Entry(
+            card, textvariable=self.model_path, bg="#17131d", fg=TEXT,
+            insertbackground=TEXT, relief="flat",
+        )
+        entry.pack(fill="x", padx=18, pady=10, ipady=9)
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", padx=18, pady=(0, 14))
+        self._button(row, "Обзор…", self.choose_model).pack(side="left")
+        self._button(row, "Проверить модель", self.inspect_model, primary=True).pack(
+            side="left", padx=8
+        )
+        self.model_details = tk.Text(
+            self.body, height=18, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+            relief="flat", wrap="word", padx=14, pady=12, font=("Consolas", 9),
+        )
+        self.model_details.pack(fill="both", expand=True, pady=(14, 0))
+        self.model_details.insert(
+            "1.0",
+            "Выбери папку модели и нажми «Проверить модель».\n\n"
+            "Инспектор читает только метаданные и список файлов. "
+            "Он не изменяет и не загружает модель в память.",
+        )
+        self.model_details.configure(state="disabled")
+
+    def _page_experiments(self) -> None:
+        intro = self._card(
+            self.body, "План экспериментов",
+            "Действия становятся доступны по мере прохождения проверок предыдущих этапов.",
+        )
+        intro.pack(fill="x", pady=(0, 12))
+        steps = [
+            ("MOT-EXP0", "Проверка модели", "Загрузка модели и контрольный forward pass.", True),
+            ("MOT-EXP1", "Пилотный сбор активаций", "Контрастные сценарии, hidden states и метаданные.", True),
+            ("MOT-EXP2", "Причинные тесты", "Activation Patching, Ablation и Steering.", False),
+            ("MOT-EXP3", "Мотивационная среда", "Состояния, действия и проверяемые последствия.", False),
+        ]
+        for code, title, description, available in steps:
+            card = self._card(self.body, f"{code}  ·  {title}", description)
+            card.pack(fill="x", pady=5)
+            row = tk.Frame(card, bg=PANEL)
+            row.pack(fill="x", padx=18, pady=(0, 14))
+            if code == "MOT-EXP1":
+                button = self._button(
+                    row, "Запустить пилотный сбор", self.run_pilot, primary=True, compact=True
+                )
+            elif code == "MOT-EXP0":
+                button = self._button(
+                    row, "Проверить модель", self.inspect_model, primary=True, compact=True
+                )
+            else:
+                button = self._button(
+                    row, "Будет добавлено позже", lambda: None, compact=True
+                )
+            if not available:
+                button.configure(state="disabled")
+            button.pack(side="left")
+            state_text = "Доступно в первой версии" if available else "Запланировано"
+            tk.Label(row, text=state_text, bg=PANEL, fg=MINT if available else MUTED,
+                     font=("Segoe UI", 8)).pack(side="left", padx=12)
+
+    def _page_results(self) -> None:
+        card = self._card(
+            self.body, "Последние запуски",
+            "Артефакты хранятся локально в каталоге данных приложения.",
+        )
+        card.pack(fill="both", expand=True)
+        listbox = tk.Listbox(
+            card, bg="#17131d", fg=TEXT, selectbackground=ROSE_DARK,
+            selectforeground="#1c1420", relief="flat", height=18,
+            font=("Consolas", 9),
+        )
+        listbox.pack(fill="both", expand=True, padx=18, pady=12)
+        runs_root = app_data_dir() / "runs"
+        run_paths = sorted(
+            (path for path in runs_root.iterdir() if path.is_dir()),
+            key=lambda path: path.name,
+            reverse=True,
+        ) if runs_root.exists() else []
+        for path in run_paths:
+            metadata = path / "run.json"
+            label = path.name
+            if metadata.exists():
+                try:
+                    data = json.loads(metadata.read_text(encoding="utf-8"))
+                    label += f"  |  {data.get('status', 'unknown')}  |  {data.get('experiment', '')}"
+                except (OSError, json.JSONDecodeError):
+                    pass
+            listbox.insert("end", label)
+        if not run_paths:
+            listbox.insert("end", "Пока нет запусков. Первый пилот появится здесь.")
+
+        def open_selected() -> None:
+            selection = listbox.curselection()
+            if not selection or not run_paths:
+                return
+            directory = run_paths[selection[0]]
+            if os.name == "nt":
+                os.startfile(str(directory))  # type: ignore[attr-defined]
+            else:
+                messagebox.showinfo("Каталог результатов", str(directory))
+
+        self._button(card, "Открыть папку выбранного запуска", open_selected).pack(
+            anchor="w", padx=18, pady=(0, 16)
+        )
+
+    def _page_journal(self) -> None:
+        card = self._card(
+            self.body, "Журнал событий",
+            "Технические события приложения. Тексты личных переписок здесь не сохраняются.",
+        )
+        card.pack(fill="both", expand=True)
+        text = tk.Text(
+            card, bg="#17131d", fg=TEXT, relief="flat", wrap="word",
+            padx=14, pady=12, font=("Consolas", 9),
+        )
+        text.pack(fill="both", expand=True, padx=18, pady=12)
+        for event in self.events.read_recent():
+            timestamp = event.get("timestamp", "")
+            name = event.get("event", "event")
+            details = json.dumps(event.get("details", {}), ensure_ascii=False)
+            text.insert("end", f"{timestamp}  {name}\n  {details}\n\n")
+        text.configure(state="disabled")
+
+    @staticmethod
+    def _info_line(parent: tk.Widget, label: str, value: str) -> None:
+        row = tk.Frame(parent, bg=PANEL)
+        row.pack(fill="x", padx=18, pady=5)
+        tk.Label(row, text=label, bg=PANEL, fg=MUTED, width=19, anchor="w",
+                 font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(row, text=value, bg=PANEL, fg=TEXT, anchor="w",
+                 font=("Segoe UI Semibold", 9), wraplength=300, justify="left").pack(
+            side="left", fill="x", expand=True
+        )
+
+    def choose_model(self) -> None:
+        selected = filedialog.askdirectory(title="Выбери папку модели Transformers")
+        if selected:
+            self.model_path.set(selected)
+            self.settings["model_path"] = selected
+            self.settings_store.save(self.settings)
+            self.last_inspection = None
+            self.status_var.set("Папка модели выбрана. Проверь её перед экспериментом.")
+            self.events.write("model_directory_selected", {"path": selected})
+            if self.page == "overview":
+                self.show_page("overview")
+            elif self.page == "model":
+                self.show_page("model")
+
+    def inspect_model(self) -> None:
+        path = self.model_path.get().strip()
+        if not path:
+            messagebox.showinfo("Модель не выбрана", "Сначала укажи папку локальной модели.")
+            return
+        inspection = inspect_model_directory(path)
+        self.last_inspection = inspection
+        self.events.write(
+            "model_inspected",
+            {
+                "valid": inspection.valid,
+                "model_type": inspection.model_type,
+                "num_hidden_layers": inspection.num_hidden_layers,
+                "weight_file_count": len(inspection.weight_files),
+            },
+        )
+        report = [
+            f"Папка: {inspection.path}",
+            f"Результат: {'ГОТОВА К ПРОВЕРКЕ ДВИЖКОМ' if inspection.valid else 'ЕСТЬ ПРОБЛЕМЫ'}",
+            f"model_type: {inspection.model_type}",
+            f"architectures: {', '.join(inspection.architectures) or 'не указаны'}",
+            f"hidden_size: {inspection.hidden_size}",
+            f"num_hidden_layers: {inspection.num_hidden_layers}",
+            f"vocab_size: {inspection.vocab_size}",
+            f"Файлы весов: {len(inspection.weight_files)}",
+            f"Суммарный размер весов: {inspection.weight_size_gb:.2f} GB",
+            f"Файлы токенизатора: {', '.join(inspection.tokenizer_files) or 'не найдены'}",
+            "",
+        ]
+        report.extend(f"ОШИБКА: {item}" for item in inspection.errors)
+        report.extend(f"ПРЕДУПРЕЖДЕНИЕ: {item}" for item in inspection.warnings)
+        report_text = "\n".join(report)
+        if self.page == "model":
+            self.model_details.configure(state="normal")
+            self.model_details.delete("1.0", "end")
+            self.model_details.insert("1.0", report_text)
+            self.model_details.configure(state="disabled")
+        if self.page == "overview" and hasattr(self, "model_status"):
+            self.model_status.configure(
+                text=("✓ " if inspection.valid else "⚠ ")
+                + f"{inspection.model_type or 'Неизвестная архитектура'} · "
+                + f"{inspection.num_hidden_layers or '?'} слоёв · "
+                + f"{inspection.weight_size_gb:.2f} GB весов",
+                fg=MINT if inspection.valid else GOLD,
+            )
+        self.status_var.set("Проверка модели завершена." if inspection.valid else "Найдены проблемы в каталоге модели.")
+        if not inspection.valid:
+            messagebox.showwarning("Проверка модели", report_text)
+
+    def install_engine(self) -> None:
+        if self.engine.is_ready():
+            messagebox.showinfo("ML Engine", "Исследовательский движок уже готов.")
+            self.refresh_status()
+            return
+        confirmed = messagebox.askyesno(
+            "Подготовка ML Engine",
+            "Будет создано отдельное окружение Python и загружены PyTorch с CUDA 12.8 "
+            "и Transformers. Загрузка может занять несколько гигабайт. "
+            "Системный Python и папка модели не изменяются. Продолжить?",
+        )
+        if not confirmed:
+            return
+        self.progress_var.set(0)
+        self.status_var.set("Подготавливаю ML Engine…")
+        self._set_busy(True)
+        threading.Thread(target=self._install_engine_worker, daemon=True).start()
+
+    def _install_engine_worker(self) -> None:
+        try:
+            self.engine.prepare(lambda line: self._post_log(line))
+            self._post_ui(self._finish_engine, None)
+        except Exception as exc:
+            self._post_ui(self._finish_engine, str(exc))
+
+    def _finish_engine(self, error: str | None) -> None:
+        self._set_busy(False)
+        if error:
+            self.status_var.set("Не удалось подготовить ML Engine.")
+            self.events.write("engine_setup_failed", {"error": error[:1000]})
+            self._append_log(f"ОШИБКА: {error}")
+            messagebox.showerror("Ошибка подготовки ML Engine", error)
+        else:
+            self.status_var.set("ML Engine успешно подготовлен.")
+            self.events.write("engine_setup_completed")
+            messagebox.showinfo("ML Engine", "Исследовательский движок готов.")
+        self.refresh_status()
+
+    def refresh_status(self) -> None:
+        ready = self.engine.is_ready()
+        self.engine_badge.configure(
+            text="ML Engine: готов" if ready else "ML Engine: не подготовлен",
+            fg=MINT if ready else GOLD,
+        )
+        if self.page == "overview" and hasattr(self, "engine_badge"):
+            self.status_var.set(
+                "Лаборатория готова. ML Engine установлен."
+                if ready else "Лаборатория готова. Подготовь ML Engine для запуска модели."
+            )
+
+    def run_pilot(self) -> None:
+        inspection = self.last_inspection
+        if not inspection or not inspection.valid or inspection.path != self.model_path.get().strip():
+            inspection = inspect_model_directory(self.model_path.get().strip())
+            self.last_inspection = inspection
+        if not inspection.valid:
+            messagebox.showwarning(
+                "Модель не прошла проверку",
+                "\n".join(inspection.errors) or "Не удалось проверить модель.",
+            )
+            return
+        if not self.engine.is_ready():
+            messagebox.showinfo(
+                "Нужен ML Engine",
+                "Сначала подготовь ML Engine на вкладке «Обзор».",
+            )
+            return
+        confirmed = messagebox.askyesno(
+            "MOT-EXP1 · пилот",
+            "Будет выполнен первый локальный forward pass по небольшому набору "
+            "синтетических сценариев. Весовые файлы модели не изменяются. Запустить?",
+        )
+        if not confirmed:
+            return
+        self._set_busy(True)
+        self.status_var.set("Запускаю пилотный сбор активаций…")
+        threading.Thread(target=self._run_pilot_worker, args=(inspection,), daemon=True).start()
+
+    def _run_pilot_worker(self, inspection: ModelInspection) -> None:
+        run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        output = app_data_dir() / "runs" / run_id
+        output.mkdir(parents=True, exist_ok=True)
+        python = self.engine.python_path
+        worker = resource_path("worker/capture_activations.py")
+        scenarios = resource_path("scenarios/pilot_v1.json")
+        command = [
+            str(python), str(worker),
+            "--model", inspection.path,
+            "--scenarios", str(scenarios),
+            "--output", str(output),
+        ]
+        run_metadata = {
+            "run_id": run_id,
+            "experiment": "MOT-EXP1",
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "model_path": inspection.path,
+            "model_type": inspection.model_type,
+            "status": "running",
+        }
+        (output / "run.json").write_text(
+            json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        try:
+            self._post_log("Запуск worker MOT-EXP1…")
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+            assert process.stdout is not None
+            for line in process.stdout:
+                clean = line.rstrip()
+                if not clean:
+                    continue
+                try:
+                    message = json.loads(clean)
+                    self._post_log(str(message.get("message", clean)))
+                except json.JSONDecodeError:
+                    self._post_log(clean)
+            code = process.wait()
+            run_metadata["status"] = "completed" if code == 0 else "failed"
+            run_metadata["finished_at"] = datetime.now(timezone.utc).isoformat()
+            run_metadata["exit_code"] = code
+            if code != 0:
+                run_metadata["error"] = "Worker завершился с ошибкой. Подробности — в журнале."
+            summary_path = output / "summary.json"
+            if summary_path.exists():
+                run_metadata["summary"] = json.loads(summary_path.read_text(encoding="utf-8"))
+            (output / "run.json").write_text(
+                json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            self._post_ui(self._finish_pilot, code == 0, str(output))
+        except Exception as exc:
+            run_metadata["status"] = "failed"
+            run_metadata["error"] = str(exc)
+            run_metadata["finished_at"] = datetime.now(timezone.utc).isoformat()
+            (output / "run.json").write_text(
+                json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            self._post_ui(self._finish_pilot, False, str(output), str(exc))
+
+    def _finish_pilot(
+        self, success: bool, output: str, error: str | None = None
+    ) -> None:
+        self._set_busy(False)
+        if success:
+            self.status_var.set("MOT-EXP1 завершён. Результаты сохранены локально.")
+            self.events.write("pilot_completed", {"output_directory": output})
+            messagebox.showinfo("Пилот завершён", f"Результаты сохранены:\n{output}")
+        else:
+            self.status_var.set("Пилот завершился с ошибкой.")
+            self.events.write("pilot_failed", {"output_directory": output, "error": error or ""})
+            messagebox.showerror(
+                "Ошибка пилота",
+                (error or "Worker завершился с ошибкой.") + f"\n\nРезультаты и журнал:\n{output}",
+            )
+        self.show_page("results")
+
+    def _set_busy(self, busy: bool) -> None:
+        if hasattr(self, "progress"):
+            if busy:
+                self.progress.start(12)
+            else:
+                self.progress.stop()
+        self.status_var.set("Выполняется операция…" if busy else self.status_var.get())
+
+    def _append_log(self, line: str) -> None:
+        self.log_lines.append(line)
+        self.log_lines = self.log_lines[-500:]
+        self.events.write("worker_output", {"line": line[:1000]})
+        if self.page == "journal":
+            self.show_page("journal")
+
+    def _post_log(self, line: str) -> None:
+        self._post_ui(self._append_log, line)
+
+    def _post_ui(self, callback: Callable, *args) -> None:
+        self.after(0, lambda: callback(*args))
+
+
+def _smoke_test() -> int:
+    info = collect_system_info()
+    print(json.dumps({
+        "application": "Experiment Workbench",
+        "version": __version__,
+        "platform": info.operating_system,
+        "architecture": info.architecture,
+        "gpu_count": len(info.gpus),
+    }, ensure_ascii=False))
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(add_help=True)
+    parser.add_argument("--smoke-test", action="store_true")
+    args = parser.parse_args()
+    if args.smoke_test:
+        raise SystemExit(_smoke_test())
+    application = ExperimentWorkbench()
+    application.mainloop()
+
+
+if __name__ == "__main__":
+    main()

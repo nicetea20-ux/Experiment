@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import urllib.request
+import zipfile
+from pathlib import Path
+from typing import Callable
+
+from experiment_workbench.core.paths import app_data_dir
+
+
+UV_VERSION = "0.13.13"
+UV_ARCHIVE_URL = (
+    "https://releases.astral.sh/github/uv/releases/download/"
+    f"{UV_VERSION}/uv-x86_64-pc-windows-msvc.zip"
+)
+TORCH_INDEX_URL = "https://download.pytorch.org/whl/cu128"
+
+
+class EngineSetupError(RuntimeError):
+    pass
+
+
+class EngineManager:
+    """Creates an isolated ML runtime; never installs into the user's system Python."""
+
+    def __init__(self) -> None:
+        self.root = app_data_dir() / "engine"
+        self.tools_dir = app_data_dir() / "tools"
+        self.uv_path = self.tools_dir / "uv.exe"
+        self.python_path = self.root / "Scripts" / "python.exe"
+
+    def is_ready(self) -> bool:
+        if not self.python_path.is_file():
+            return False
+        code = (
+            "import torch, transformers, accelerate, safetensors; "
+            "print('ENGINE_OK')"
+        )
+        try:
+            result = subprocess.run(
+                [str(self.python_path), "-c", code],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            return result.returncode == 0 and "ENGINE_OK" in result.stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    def prepare(self, emit: Callable[[str], None]) -> None:
+        if os.name != "nt":
+            raise EngineSetupError("Автоматическая подготовка runtime пока поддерживает Windows x64.")
+        self.tools_dir.mkdir(parents=True, exist_ok=True)
+        self.root.parent.mkdir(parents=True, exist_ok=True)
+
+        self._ensure_uv(emit)
+        if not self.python_path.exists():
+            emit("Создаю изолированное окружение Python 3.11…")
+            self._run(
+                [str(self.uv_path), "venv", "--python", "3.11", str(self.root)],
+                emit,
+            )
+
+        if not self.python_path.exists():
+            raise EngineSetupError("uv завершился, но python.exe в managed runtime не найден.")
+
+        emit("Устанавливаю PyTorch с CUDA 12.8…")
+        self._run(
+            [
+                str(self.uv_path),
+                "pip",
+                "install",
+                "--python",
+                str(self.python_path),
+                "torch==2.11.0",
+                "--index-url",
+                TORCH_INDEX_URL,
+            ],
+            emit,
+        )
+
+        emit("Устанавливаю Transformers и инструменты анализа…")
+        self._run(
+            [
+                str(self.uv_path),
+                "pip",
+                "install",
+                "--python",
+                str(self.python_path),
+                "transformers==5.24.1",
+                "accelerate>=1.13,<2",
+                "safetensors>=0.7,<1",
+                "numpy>=2.2,<3",
+            ],
+            emit,
+        )
+
+        emit("Проверяю ML Engine и CUDA…")
+        code = (
+            "import json, torch, transformers, accelerate, safetensors; "
+            "print(json.dumps({"
+            "'torch': torch.__version__, "
+            "'transformers': transformers.__version__, "
+            "'cuda_available': torch.cuda.is_available(), "
+            "'cuda_version': torch.version.cuda, "
+            "'gpu': torch.cuda.get_device_name(0) if torch.cuda.is_available() else None"
+            "}))"
+        )
+        self._run([str(self.python_path), "-c", code], emit)
+        if not self.is_ready():
+            raise EngineSetupError(
+                "Библиотеки установлены не полностью. Посмотри журнал установки и повтори проверку."
+            )
+        emit("ML Engine готов. Системный Python не изменялся.")
+
+    def _ensure_uv(self, emit: Callable[[str], None]) -> None:
+        if self.uv_path.is_file():
+            return
+        archive = self.tools_dir / "uv-windows-x64.zip"
+        emit(f"Скачиваю uv {UV_VERSION}…")
+        try:
+            request = urllib.request.Request(
+                UV_ARCHIVE_URL,
+                headers={"User-Agent": "ExperimentWorkbench/0.1"},
+            )
+            with urllib.request.urlopen(request, timeout=60) as response:
+                with archive.open("wb") as target:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        target.write(chunk)
+            with zipfile.ZipFile(archive) as bundle:
+                candidate = next(
+                    (name for name in bundle.namelist() if name.endswith("/uv.exe")),
+                    None,
+                )
+                if candidate is None:
+                    raise EngineSetupError("В архиве uv не найден исполняемый файл.")
+                self.uv_path.write_bytes(bundle.read(candidate))
+        except (OSError, urllib.error.URLError, zipfile.BadZipFile) as exc:
+            self.uv_path.unlink(missing_ok=True)
+            raise EngineSetupError(f"Не удалось подготовить uv: {exc}") from exc
+        finally:
+            archive.unlink(missing_ok=True)
+
+    @staticmethod
+    def _run(command: list[str], emit: Callable[[str], None]) -> None:
+        try:
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+        except OSError as exc:
+            raise EngineSetupError(f"Не удалось запустить команду подготовки: {exc}") from exc
+
+        output_tail: list[str] = []
+        assert process.stdout is not None
+        for line in process.stdout:
+            clean = line.rstrip()
+            if clean:
+                emit(clean)
+                output_tail.append(clean)
+                output_tail = output_tail[-20:]
+        return_code = process.wait()
+        if return_code != 0:
+            details = "\n".join(output_tail)
+            raise EngineSetupError(
+                f"Команда завершилась с кодом {return_code}.\n{details}"
+            )

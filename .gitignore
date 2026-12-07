@@ -6,18 +6,27 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+build/
+dist/
+*.spec
+*.egg-info/
 
-# Virtual environments
+# Environments and local runtime
 .venv/
 venv/
 env/
+.runtime/
+runtime/
+tools/
+uv.exe
 
-# Local configuration and secrets
+# Local settings and secrets
 .env
 .env.*
 !.env.example
+*.local.json
 
-# Model weights and checkpoints
+# Models and model weights
 models/
 checkpoints/
 *.gguf
@@ -26,15 +35,18 @@ checkpoints/
 *.pt
 *.pth
 *.onnx
+pytorch_model*.bin
 
-# Experiment outputs and large local data
+# Large/private experiment data
 artifacts/
 activations/
 datasets/raw/
 outputs/
 .cache/
+*.npz
+*.npy
 
-# Editors and operating systems
+# Editors and OS
 .vscode/
 .idea/
 .DS_Store

@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+
+def emit(message: str, **details: Any) -> None:
+    print(json.dumps({"message": message, **details}, ensure_ascii=False), flush=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Capture pilot hidden-state activations.")
+    parser.add_argument("--model", required=True, type=Path)
+    parser.add_argument("--scenarios", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+
+    try:
+        import numpy as np
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+    except Exception as exc:
+        emit(f"Не удалось импортировать ML-зависимости: {exc}")
+        return 2
+
+    if not args.model.is_dir():
+        emit("Папка модели не найдена.")
+        return 2
+    if not args.scenarios.is_file():
+        emit("Файл пилотных сценариев не найден.")
+        return 2
+
+    scenarios = json.loads(args.scenarios.read_text(encoding="utf-8"))
+    if not isinstance(scenarios, list) or not scenarios:
+        emit("Набор сценариев пуст или имеет неверный формат.")
+        return 2
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype = torch.float16 if device == "cuda" else torch.float32
+    emit(f"Загружаю токенизатор и модель; устройство: {device}.")
+    if device == "cuda":
+        emit(f"GPU: {torch.cuda.get_device_name(0)}")
+    started = time.time()
+
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(
+            str(args.model),
+            local_files_only=True,
+            trust_remote_code=False,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            str(args.model),
+            local_files_only=True,
+            trust_remote_code=False,
+            low_cpu_mem_usage=True,
+            device_map="auto",
+            dtype=dtype,
+        )
+        model.eval()
+    except Exception as exc:
+        emit(f"Не удалось загрузить модель: {type(exc).__name__}: {exc}")
+        return 3
+
+    vectors: list[Any] = []
+    scenario_rows: list[dict[str, Any]] = []
+    hidden_count: int | None = None
+    hidden_size: int | None = None
+
+    try:
+        for index, scenario in enumerate(scenarios, start=1):
+            prompt = str(scenario["prompt"])
+            inputs = tokenizer(prompt, return_tensors="pt")
+            input_device = model.get_input_embeddings().weight.device
+            inputs = {key: value.to(input_device) for key, value in inputs.items()}
+            with torch.inference_mode():
+                outputs = model(
+                    **inputs,
+                    output_hidden_states=True,
+                    use_cache=False,
+                )
+            states = outputs.hidden_states
+            if states is None:
+                raise RuntimeError("Модель не вернула hidden_states.")
+            last_token = [
+                state[0, -1, :].detach().to(device="cpu", dtype=torch.float16).numpy()
+                for state in states
+            ]
+            if hidden_count is None:
+                hidden_count = len(last_token)
+                hidden_size = int(last_token[0].shape[0])
+            elif len(last_token) != hidden_count:
+                raise RuntimeError("Число hidden state слоёв изменилось между сценариями.")
+            vectors.append(np.stack(last_token, axis=0))
+            scenario_rows.append({
+                "scenario_id": scenario["scenario_id"],
+                "group_id": scenario["group_id"],
+                "category": scenario["category"],
+                "valence": scenario["valence"],
+                "uncertainty": scenario["uncertainty"],
+                "agency": scenario["agency"],
+                "competence": scenario["competence"],
+                "token_count": int(inputs["input_ids"].shape[-1]),
+            })
+            emit(
+                f"Обработан сценарий {index}/{len(scenarios)}.",
+                progress=index,
+                total=len(scenarios),
+            )
+            del outputs, states, inputs
+            if device == "cuda":
+                torch.cuda.empty_cache()
+    except Exception as exc:
+        emit(f"Ошибка во время сбора активаций: {type(exc).__name__}: {exc}")
+        return 4
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    activation_array = np.stack(vectors, axis=0)
+    activation_path = args.output / "activations.npz"
+    np.savez_compressed(activation_path, hidden_states=activation_array)
+
+    config = model.config
+    summary = {
+        "scenario_count": len(scenarios),
+        "hidden_state_count_including_embedding": hidden_count,
+        "transformer_layer_count": max(0, (hidden_count or 1) - 1),
+        "hidden_size": hidden_size,
+        "activation_shape": list(activation_array.shape),
+        "activation_dtype": str(activation_array.dtype),
+        "device": device,
+        "gpu_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
+        "model_type": getattr(config, "model_type", None),
+        "model_name": args.model.name,
+        "elapsed_seconds": round(time.time() - started, 2),
+        "activation_file": activation_path.name,
+    }
+    (args.output / "scenario_manifest.json").write_text(
+        json.dumps(scenario_rows, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    (args.output / "summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    emit(
+        "Пилотный сбор завершён. Активации и метаданные сохранены.",
+        summary=summary,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

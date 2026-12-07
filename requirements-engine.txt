@@ -1,0 +1,7 @@
+# Installed only inside the isolated managed ML environment.
+# CUDA 12.8 wheel index is selected by the desktop setup flow.
+torch==2.11.0
+transformers==5.24.1
+accelerate>=1.13,<2
+safetensors>=0.7,<1
+numpy>=2.2,<3
