@@ -500,7 +500,7 @@ class ExperimentWorkbench(tk.Tk):
                 lines.extend(["", f"Ошибка: {data['error']}"])
             details.configure(state="normal")
             details.delete("1.0", "end")
-            details.insert("1.0", "\\n".join(lines))
+            details.insert("1.0", "\n".join(lines))
             details.configure(state="disabled")
 
         listbox.bind("<<ListboxSelect>>", show_selected)
