@@ -117,6 +117,68 @@ class EngineManager:
         )
         emit("ML Engine готов. Системный Python не изменялся.")
 
+    def diagnose(self) -> dict[str, object]:
+        """Run a real import/CUDA probe inside the managed environment."""
+        if not self.python_path.is_file() or not self.ready_marker.is_file():
+            return {
+                "ready": False,
+                "cuda_available": False,
+                "message": "Managed ML Engine ещё не подготовлен.",
+            }
+
+        code = (
+            "import json, torch, transformers, accelerate, safetensors; "
+            "print(json.dumps({"
+            "'torch': torch.__version__, "
+            "'transformers': transformers.__version__, "
+            "'accelerate': accelerate.__version__, "
+            "'cuda_available': torch.cuda.is_available(), "
+            "'cuda_version': torch.version.cuda, "
+            "'gpu': torch.cuda.get_device_name(0) if torch.cuda.is_available() else None"
+            "}))"
+        )
+        try:
+            completed = subprocess.run(
+                [str(self.python_path), "-c", code],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {
+                "ready": False,
+                "cuda_available": False,
+                "message": f"Не удалось проверить ML Engine: {exc}",
+            }
+
+        if completed.returncode != 0:
+            details = (completed.stderr or completed.stdout).strip()
+            return {
+                "ready": False,
+                "cuda_available": False,
+                "message": details[-2000:] or "Проверка ML Engine завершилась с ошибкой.",
+            }
+
+        try:
+            report = json.loads(completed.stdout.strip().splitlines()[-1])
+        except (json.JSONDecodeError, IndexError):
+            return {
+                "ready": False,
+                "cuda_available": False,
+                "message": "ML Engine вернул некорректный диагностический ответ.",
+            }
+
+        report["ready"] = True
+        report["message"] = (
+            "ML Engine готов; CUDA доступна."
+            if report.get("cuda_available")
+            else "ML Engine готов, но CUDA недоступна. Эксперименты будут работать на CPU."
+        )
+        return report
+
     def _ensure_uv(self, emit: Callable[[str], None]) -> None:
         if self.uv_path.is_file():
             return
