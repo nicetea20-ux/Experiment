@@ -104,6 +104,7 @@ The primary contrasts are valence -1 to 0 and 0 to +1, plus 0 to 1 for uncertain
 For every layer and contrast the analyzer reports:
 
 - mean activation-delta norm and within-domain pair alignment;
+- exact matched scenario IDs and prompt SHA-256 hashes for every pair, preserved in the per-domain audit records;
 - cosine agreement between domain-level mean directions;
 - leave-one-domain-out cosine: the held-out domain's mean delta is compared with the direction averaged from the other domains;
 - an exact domain-level sign-flip reference p-value (when there are at most 12 groups), plus Benjamini-Hochberg q-values across the full layer/contrast family;
