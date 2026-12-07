@@ -1,0 +1,102 @@
+name: Experiment Workbench — Windows portable build
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "worker/**"
+      - "scenarios/**"
+      - "tests/**"
+      - "docs/WORKBENCH_PLAN.md"
+      - "requirements-dev.txt"
+      - "requirements-engine.txt"
+      - "pyproject.toml"
+      - ".github/workflows/windows-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: experiment-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install application and build dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Run tests and lint
+        run: |
+          python -m pytest -q
+          ruff check .
+
+      - name: Build Windows desktop application
+        run: >
+          python -m PyInstaller
+          --noconfirm
+          --clean
+          --onedir
+          --windowed
+          --name ExperimentWorkbench
+          --paths src
+          --add-data "worker;worker"
+          --add-data "scenarios;scenarios"
+          src/experiment_workbench/__main__.py
+
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        run: |
+          $exe = "dist/ExperimentWorkbench/ExperimentWorkbench.exe"
+          if (-not (Test-Path $exe)) { throw "Packaged executable was not created." }
+          & $exe --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "Packaged executable smoke test failed." }
+
+      - name: Add documentation and package portable ZIP
+        shell: pwsh
+        run: |
+          Copy-Item README.md dist/ExperimentWorkbench/README.md
+          New-Item -ItemType Directory -Force -Path "dist/ExperimentWorkbench/docs" | Out-Null
+          Copy-Item docs/WORKBENCH_PLAN.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/EXPERIMENT_FORMAT.md dist/ExperimentWorkbench/docs/
+          Compress-Archive -Path "dist/ExperimentWorkbench/*" -DestinationPath "ExperimentWorkbench-Windows-x64.zip" -CompressionLevel Fastest -Force
+
+      - name: Upload Windows portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExperimentWorkbench-Windows-x64
+          path: ExperimentWorkbench-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish rolling pre-release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: experiment-continuous
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title "Experiment Workbench — Continuous Windows Build" --notes "Automatically updated portable Windows x64 desktop application from the main branch. ML Engine and model weights are installed/selected separately by the user." --prerelease --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "Could not create rolling pre-release." }
+          }
+          gh release upload $env:RELEASE_TAG "ExperimentWorkbench-Windows-x64.zip" --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Could not upload the latest Windows package." }
