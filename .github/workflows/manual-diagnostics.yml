@@ -67,10 +67,15 @@ jobs:
             echo "No test files yet; pytest is skipped."
           fi
 
-      - name: Upload diagnostic report
-        uses: actions/upload-artifact@v4
-        with:
-          name: experiment-diagnostics
-          path: diagnostics/
-          if-no-files-found: error
-          retention-days: 14
+      - name: Add diagnostic report to job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f diagnostics/environment-report.txt ]; then
+            {
+              echo "### Experiment diagnostics"
+              echo '```text'
+              sed -n '1,160p' diagnostics/environment-report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
