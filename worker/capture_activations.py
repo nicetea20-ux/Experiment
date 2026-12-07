@@ -109,12 +109,14 @@ def main() -> int:
             scenario_rows.append({
                 "scenario_id": scenario["scenario_id"],
                 "group_id": scenario["group_id"],
-                "category": scenario["category"],
-                "dataset_version": scenario.get("dataset_version", "unknown"),
+                "domain": scenario.get("domain", scenario["group_id"]),
+                "category": scenario.get("category", "factorial"),
+                "dataset_version": scenario.get("dataset_version", "legacy_unknown"),
                 "valence": scenario["valence"],
                 "uncertainty": scenario["uncertainty"],
                 "agency": scenario["agency"],
                 "competence": scenario["competence"],
+                "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
                 "token_count": int(inputs["input_ids"].shape[-1]),
             })
             emit(
