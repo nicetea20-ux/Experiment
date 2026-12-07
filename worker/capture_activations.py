@@ -100,6 +100,7 @@ def main() -> int:
                 "scenario_id": scenario["scenario_id"],
                 "group_id": scenario["group_id"],
                 "category": scenario["category"],
+                "dataset_version": scenario.get("dataset_version", "unknown"),
                 "valence": scenario["valence"],
                 "uncertainty": scenario["uncertainty"],
                 "agency": scenario["agency"],
