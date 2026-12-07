@@ -32,3 +32,6 @@
 ## Ограничения
 
 Набор синтетический и построен по заранее заданным текстовым правилам. Он проверяет аналитический конвейер и устойчивость к смене семейства формулировок, но не доказывает наличие эмоциональных или мотивационных представлений в человеческом смысле. Для сильных выводов нужны независимые перефразирования, новые семантические контексты, более широкий корпус и последующие причинные вмешательства.
+
+
+For each captured scenario, the manifest stores both prompt_sha256 and prompt_text. The hash preserves prompt provenance; the text snapshot allows later lexical-control analyses without relying on a scenario file that may have changed.
