@@ -158,6 +158,14 @@ class EngineManager:
 
     @staticmethod
     def _run(command: list[str], emit: Callable[[str], None]) -> None:
+        runtime_home = app_data_dir()
+        uv_cache = runtime_home / "uv-cache"
+        uv_python = runtime_home / "uv-python"
+        uv_cache.mkdir(parents=True, exist_ok=True)
+        uv_python.mkdir(parents=True, exist_ok=True)
+        environment = os.environ.copy()
+        environment["UV_CACHE_DIR"] = str(uv_cache)
+        environment["UV_PYTHON_INSTALL_DIR"] = str(uv_python)
         try:
             process = subprocess.Popen(
                 command,
@@ -167,6 +175,7 @@ class EngineManager:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
+                env=environment,
             )
         except OSError as exc:
             raise EngineSetupError(f"Не удалось запустить команду подготовки: {exc}") from exc
