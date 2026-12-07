@@ -11,6 +11,7 @@ import tkinter as tk
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from tkinter import filedialog, messagebox, ttk
 
 from experiment_workbench import __version__
@@ -753,7 +754,7 @@ class ExperimentWorkbench(tk.Tk):
                     clean = line.rstrip()
                     if not clean:
                         continue
-                    log_stream.write(clean + "\\n")
+                    log_stream.write(clean + "\n")
                     log_stream.flush()
                     self._handle_worker_line(clean, "Анализ")
                 exit_code = process.wait()
@@ -845,7 +846,7 @@ class ExperimentWorkbench(tk.Tk):
         )
         self.analysis_result_text.configure(state="normal")
         self.analysis_result_text.delete("1.0", "end")
-        self.analysis_result_text.insert("1.0", "\\n".join(lines))
+        self.analysis_result_text.insert("1.0", "\n".join(lines))
         self.analysis_result_text.configure(state="disabled")
         self._draw_analysis_chart(metrics, summary["transformer_layer_count"])
 
@@ -914,10 +915,6 @@ class ExperimentWorkbench(tk.Tk):
                 last_x + 24, last_y, text=labels[target], fill=TEXT,
                 anchor="w", font=("Segoe UI", 8),
             )
-
-        controls = tk.Frame(self.analysis_result_text.master, bg=PANEL)
-        # Reuse a single button row only when opening a completed report.
-        controls.destroy()
 
     def _page_journal(self) -> None:
         card = self._card(
