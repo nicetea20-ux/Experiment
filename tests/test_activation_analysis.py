@@ -42,6 +42,11 @@ def test_analysis_returns_grouped_metrics_for_each_layer_and_target():
         "valence", "uncertainty", "agency", "competence"
     }
     assert all(0.0 <= row["balanced_accuracy"] <= 1.0 for row in metrics)
+    assert all(0.0 <= row["macro_f1"] <= 1.0 for row in metrics)
+    assert all(len(row["confusion_matrix"]) == row["class_count"] for row in metrics)
+    assert all(len(row["fold_metrics"]) == 4 for row in metrics)
+    assert all(0.0 <= row["fold_balanced_accuracy_ci95"][0] <=
+               row["fold_balanced_accuracy_ci95"][1] <= 1.0 for row in metrics)
     assert np.array_equal(activations, original)
 
 
@@ -69,3 +74,16 @@ def test_analysis_rejects_mismatched_manifest():
         assert "manifest" in str(exc).lower()
     else:
         raise AssertionError("Mismatched activation/manifest lengths must be rejected.")
+
+
+def test_analysis_reports_macro_f1_confusion_and_group_variability():
+    activations, manifest = _pilot_fixture()
+    metrics, summary = analyze_activations(activations, manifest)
+
+    row = next(item for item in metrics if item["target"] == "valence")
+    assert row["confusion_matrix_labels"] == ["-1", "0", "1"]
+    assert len(row["confusion_matrix"]) == 3
+    assert all(len(line) == 3 for line in row["confusion_matrix"])
+    assert set(row["per_class_f1"]) == {"-1", "0", "1"}
+    assert len(row["fold_metrics"]) == 4
+    assert "macro_f1" in summary["targets"]["valence"]
