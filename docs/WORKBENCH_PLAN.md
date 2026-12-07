@@ -362,7 +362,7 @@ Tkinter выбран для первой версии как прагматич�
 - Для воспроизводимости сохраняются SHA-256 исходного scenario JSON и каждого prompt в отдельном manifest.
 - Результаты записываются отдельно в %LOCALAPPDATA%/ExperimentWorkbench/analyses/<analysis_id>/ (analysis_summary.json, layer_metrics.csv, report.md, analysis-worker.log). Исходные папки MOT-EXP1 и веса модели read-only.
 - Маленькая пилотная выборка не используется для научных выводов: в отчёте явно указано, что необходимы расширенная сбалансированная выборка и независимые перефразирования.
-- Проверки актуального кода: Linux Research CI — 21 test passed; Windows runner — 21 test passed, PyInstaller build и smoke-test EXE успешны. ZIP опубликован напрямую в rolling pre-release; Actions Artifacts для запуска отсутствуют.
+- Проверки актуального кода (commit `5f8ac949`): Linux Research CI — 21 test passed; Windows runner — 21 test passed, PyInstaller build и smoke-test EXE успешны. [Research CI](https://github.com/nicetea20-ux/Experiment/actions/runs/47889742581) · [Windows Build](https://github.com/nicetea20-ux/Experiment/actions/runs/47889742515). ZIP опубликован напрямую в rolling pre-release; проверка запуска подтвердила отсутствие Actions Artifacts.
 - Windows ZIP опубликован в rolling pre-release напрямую; Actions Artifacts для запуска отсутствуют.
 - Фактический анализ пользовательских активаций ещё не запускался из этой сессии: локальные файлы остаются на пользовательском ПК и будут прочитаны приложением после выбора MOT-EXP1 в разделе «Анализ».
 
