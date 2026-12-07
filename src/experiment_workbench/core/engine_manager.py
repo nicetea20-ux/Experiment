@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,31 +32,18 @@ class EngineManager:
         self.tools_dir = app_data_dir() / "tools"
         self.uv_path = self.tools_dir / "uv.exe"
         self.python_path = self.root / "Scripts" / "python.exe"
+        self.ready_marker = self.root / "engine-ready.json"
 
     def is_ready(self) -> bool:
-        if not self.python_path.is_file():
-            return False
-        code = (
-            "import torch, transformers, accelerate, safetensors; "
-            "print('ENGINE_OK')"
-        )
-        try:
-            result = subprocess.run(
-                [str(self.python_path), "-c", code],
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
-            return result.returncode == 0 and "ENGINE_OK" in result.stdout
-        except (OSError, subprocess.TimeoutExpired):
-            return False
+        # Keep GUI startup fast: full imports are verified once during setup.
+        return self.python_path.is_file() and self.ready_marker.is_file()
 
     def prepare(self, emit: Callable[[str], None]) -> None:
         if os.name != "nt":
             raise EngineSetupError("Автоматическая подготовка runtime пока поддерживает Windows x64.")
         self.tools_dir.mkdir(parents=True, exist_ok=True)
         self.root.parent.mkdir(parents=True, exist_ok=True)
+        self.ready_marker.unlink(missing_ok=True)
 
         self._ensure_uv(emit)
         if not self.python_path.exists():
@@ -110,15 +99,26 @@ class EngineManager:
             "}))"
         )
         self._run([str(self.python_path), "-c", code], emit)
-        if not self.is_ready():
-            raise EngineSetupError(
-                "Библиотеки установлены не полностью. Посмотри журнал установки и повтори проверку."
-            )
+        self.ready_marker.write_text(
+            json.dumps(
+                {
+                    "uv_version": UV_VERSION,
+                    "python": "3.11",
+                    "torch": "2.11.0",
+                    "transformers": "5.24.1",
+                    "torch_index": TORCH_INDEX_URL,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         emit("ML Engine готов. Системный Python не изменялся.")
 
     def _ensure_uv(self, emit: Callable[[str], None]) -> None:
         if self.uv_path.is_file():
             return
+        self.tools_dir.mkdir(parents=True, exist_ok=True)
         archive = self.tools_dir / "uv-windows-x64.zip"
         emit(f"Скачиваю uv {UV_VERSION}…")
         try:
