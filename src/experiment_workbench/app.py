@@ -10,6 +10,7 @@ import time
 import tkinter as tk
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from experiment_workbench import __version__
