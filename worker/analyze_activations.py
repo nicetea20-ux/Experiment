@@ -4,8 +4,9 @@ import argparse
 import csv
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -296,7 +297,7 @@ def _write_report(
         "| Цель | Слой | Balanced accuracy | Случайный baseline |",
         "|---|---:|---:|---:|",
     ]
-    for field, result in summary["targets"].items():
+    for _field, result in summary["targets"].items():
         lines.append(
             f"| {result['label']} | {result['layer_name']} | "
             f"{result['balanced_accuracy']:.3f} | "
