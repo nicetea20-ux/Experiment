@@ -439,9 +439,9 @@ class ExperimentWorkbench(tk.Tk):
                 "Проверить модель", self.run_model_check, True,
             ),
             (
-                "MOT-EXP1", "Пилотный сбор активаций",
+                "MOT-EXP1", "Сбор активаций",
                 "Собирает hidden states по выбранному набору и сохраняет полную информацию о сценариях.",
-                "Запустить пилотный сбор", self.run_pilot, True,
+                "Запустить сбор активаций", self.run_pilot, True,
             ),
             (
                 "MOT-EXP2", "Причинные тесты",
