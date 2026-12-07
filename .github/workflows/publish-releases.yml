@@ -1,0 +1,152 @@
+name: Experiment — publish stable and DEV-6.1 prerelease
+
+on:
+  push:
+    branches:
+      - dev-6-1-counterfactual-analysis
+    paths:
+      - ".github/workflows/publish-releases.yml"
+      - "src/**"
+      - "worker/**"
+      - "scenarios/**"
+      - "tests/**"
+      - "requirements-dev.txt"
+      - "requirements-engine.txt"
+      - "pyproject.toml"
+      - "README.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: experiment-release-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish ${{ matrix.channel }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: stable
+            target_ref: main
+            tag: v0.1.0
+            title: Experiment Workbench v0.1.0
+            prerelease: "false"
+            notes: |
+              Stable release 0.1.0 from the main branch.
+
+              Includes the current Velvet Lab desktop application, local ML Engine setup, model inspection, activation capture and grouped activation analysis.
+
+              The ML Engine and model weights are installed or selected separately by the user. CUDA availability and model fit depend on the local machine.
+          - channel: prerelease
+            target_ref: dev-6-1-counterfactual-analysis
+            tag: v0.2.0-dev.1
+            title: Experiment Workbench v0.2.0-dev.1 — DEV-6.1
+            prerelease: "true"
+            notes: |
+              Pre-release build for DEV-6.1: paired counterfactual activation analysis.
+
+              Adds matched one-factor contrasts, within-domain pair alignment, cross-domain direction consistency, leave-one-domain-out cosine, domain sign-flip reference tests and BH-adjusted q-values. Pair-level scenario IDs and prompt hashes are retained for audit.
+
+              This is an experimental pre-release. Its analysis has not yet been validated against the maintainer's local activation run. Treat statistics as exploratory and do not infer causality or subjective experience from them. Existing activation runs remain read-only.
+
+              The ML Engine and model weights are installed or selected separately by the user.
+
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.target_ref }}
+
+      - name: Record exact source commit
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          "RELEASE_SOURCE_SHA=$sha" >> $env:GITHUB_ENV
+          Write-Host "Release source: $sha"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install application and build dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Run tests and lint
+        run: |
+          python -m pytest -q
+          ruff check .
+
+      - name: Build Windows desktop application
+        run: >
+          python -m PyInstaller
+          --noconfirm
+          --clean
+          --onedir
+          --windowed
+          --name ExperimentWorkbench
+          --paths src
+          --add-data "worker;worker"
+          --add-data "scenarios;scenarios"
+          src/experiment_workbench/__main__.py
+
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        run: |
+          $exe = "dist/ExperimentWorkbench/ExperimentWorkbench.exe"
+          if (-not (Test-Path $exe)) { throw "Packaged executable was not created." }
+          $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+          Write-Host "Packaged executable exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) { throw "Packaged executable smoke test failed." }
+
+      - name: Package portable ZIP and checksum
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ matrix.tag }}
+        run: |
+          Copy-Item README.md dist/ExperimentWorkbench/README.md
+          New-Item -ItemType Directory -Force -Path "dist/ExperimentWorkbench/docs" | Out-Null
+          Copy-Item docs/WORKBENCH_PLAN.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/EXPERIMENT_FORMAT.md dist/ExperimentWorkbench/docs/
+          $zip = "dist/ExperimentWorkbench-Windows-x64-$env:RELEASE_TAG.zip"
+          Compress-Archive -Path "dist/ExperimentWorkbench/*" -DestinationPath $zip -CompressionLevel Fastest -Force
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $zip -Leaf)" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+          "RELEASE_ZIP=$zip" >> $env:GITHUB_ENV
+          "RELEASE_SHA256=$zip.sha256" >> $env:GITHUB_ENV
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ matrix.tag }}
+          RELEASE_TITLE: ${{ matrix.title }}
+          RELEASE_NOTES: ${{ matrix.notes }}
+          RELEASE_PRERELEASE: ${{ matrix.prerelease }}
+        run: |
+          $releaseArgs = @(
+            "release", "create", $env:RELEASE_TAG,
+            $env:RELEASE_ZIP, $env:RELEASE_SHA256,
+            "--repo", $env:GITHUB_REPOSITORY,
+            "--title", $env:RELEASE_TITLE,
+            "--notes", $env:RELEASE_NOTES,
+            "--target", $env:RELEASE_SOURCE_SHA
+          )
+          if ($env:RELEASE_PRERELEASE -eq "true") {
+            $releaseArgs += "--prerelease"
+          } else {
+            $releaseArgs += "--latest"
+          }
+
+          gh @releaseArgs
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed for $env:RELEASE_TAG." }
