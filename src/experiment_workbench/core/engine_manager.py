@@ -11,6 +11,7 @@ import urllib.request
 import zipfile
 
 from experiment_workbench.core.paths import app_data_dir
+from experiment_workbench.core.process import hidden_process_options
 
 
 UV_VERSION = "0.13.13"
@@ -146,6 +147,7 @@ class EngineManager:
                 errors="replace",
                 timeout=60,
                 check=False,
+                **hidden_process_options(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {
@@ -252,6 +254,7 @@ class EngineManager:
                 errors="replace",
                 bufsize=1,
                 env=environment,
+                **hidden_process_options(),
             )
         except OSError as exc:
             raise EngineSetupError(f"Не удалось запустить команду подготовки: {exc}") from exc
