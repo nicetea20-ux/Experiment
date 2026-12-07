@@ -149,9 +149,6 @@ def main() -> int:
         "domain_count": len(domains),
         "domains": domains,
         "dataset_sha256": dataset_sha256,
-        "dataset_versions": sorted({
-            str(row.get("dataset_version", "unknown")) for row in scenarios
-        }),
         "hidden_state_count_including_embedding": hidden_count,
         "transformer_layer_count": max(0, (hidden_count or 1) - 1),
         "hidden_size": hidden_size,
