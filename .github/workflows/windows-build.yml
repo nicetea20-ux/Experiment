@@ -65,8 +65,9 @@ jobs:
         run: |
           $exe = "dist/ExperimentWorkbench/ExperimentWorkbench.exe"
           if (-not (Test-Path $exe)) { throw "Packaged executable was not created." }
-          & $exe --smoke-test
-          if ($LASTEXITCODE -ne 0) { throw "Packaged executable smoke test failed." }
+          $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+          Write-Host "Packaged executable exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) { throw "Packaged executable smoke test failed." }
 
       - name: Add documentation and package portable ZIP
         shell: pwsh
