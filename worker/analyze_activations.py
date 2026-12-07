@@ -10,6 +10,11 @@ from typing import Any
 
 import numpy as np
 
+if __package__:
+    from .counterfactual_analysis import analyze_counterfactual_activations
+else:
+    from counterfactual_analysis import analyze_counterfactual_activations
+
 
 TARGET_FIELDS = {
     "valence": "Валентность (3 класса)",
@@ -225,7 +230,7 @@ def analyze_activations(
     manifest: list[dict[str, Any]],
     alpha: float = 10.0,
     progress_callback: Callable[[int, int, str], None] | None = None,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     if activations.ndim != 3:
         raise ValueError(
             "Ожидается массив [сценарии, hidden states, hidden size], "
@@ -322,6 +327,10 @@ def analyze_activations(
             "separation_rms": best["separation_rms"],
         }
 
+    counterfactual_metrics, counterfactual_summary = analyze_counterfactual_activations(
+        activations, manifest
+    )
+
     dataset_versions = sorted({
         str(row.get("dataset_version", "legacy_unknown")) for row in manifest
     })
@@ -352,9 +361,10 @@ def analyze_activations(
         "small_sample": bool(small_sample),
         "ridge_alpha": float(alpha),
         "targets": best_layers,
+        "counterfactual_summary": counterfactual_summary,
         "warning": warning,
     }
-    return metrics, summary
+    return metrics, counterfactual_metrics, summary
 
 
 def _write_report(
@@ -362,6 +372,7 @@ def _write_report(
     source_run: Path,
     metrics: list[dict[str, Any]],
     summary: dict[str, Any],
+    counterfactual_metrics: list[dict[str, Any]] | None = None,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "analysis_summary.json").write_text(
@@ -370,6 +381,7 @@ def _write_report(
                 "source_run": str(source_run),
                 "summary": summary,
                 "layer_metrics": metrics,
+                "counterfactual_metrics": counterfactual_metrics or [],
             },
             ensure_ascii=False,
             indent=2,
@@ -412,6 +424,25 @@ def _write_report(
                 "confusion_matrix", "fold_balanced_accuracy_ci95", "fold_metrics",
             ):
                 saved[field] = json.dumps(saved[field], ensure_ascii=False)
+            writer.writerow(saved)
+
+    counterfactual_columns = [
+        "layer_index", "layer_name", "target", "target_label", "contrast",
+        "from_label", "to_label", "pair_count", "group_count",
+        "valid_direction_group_count", "within_domain_pair_alignment",
+        "mean_pair_delta_norm", "median_pair_delta_norm",
+        "mean_pairwise_domain_cosine", "loo_domain_cosine_mean",
+        "loo_domain_cosine_std", "loo_domain_cosine_ci95", "loo_positive_fraction",
+        "domain_sign_flip_p", "domain_sign_flip_q_bh",
+        "domain_sign_flip_permutations", "domain_sign_flip_null_95", "group_metrics",
+    ]
+    with (output_dir / "counterfactual_metrics.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=counterfactual_columns)
+        writer.writeheader()
+        for row in counterfactual_metrics or []:
+            saved = dict(row)
+            saved["loo_domain_cosine_ci95"] = json.dumps(saved["loo_domain_cosine_ci95"], ensure_ascii=False)
+            saved["group_metrics"] = json.dumps(saved["group_metrics"], ensure_ascii=False)
             writer.writerow(saved)
 
     lines = [
@@ -466,6 +497,37 @@ def _write_report(
         for label, row in zip(labels, matrix, strict=True):
             lines.append(f"| {label} | " + " | ".join(str(value) for value in row) + " |")
         lines.append("")
+    cf_summary = summary.get("counterfactual_summary", {})
+    lines.extend(["", "## Парный контрфактический анализ", ""])
+    if cf_summary.get("status") == "available":
+        lines.extend([
+            f"- Контрастов: {cf_summary.get('contrast_count', 0)}",
+            f"- Парных сравнений: {cf_summary.get('pair_count', 0)}",
+            "- Независимая единица проверки: предметный домен (group_id).",
+            "- Для каждого слоя: междоменная согласованность направления и leave-one-domain-out cosine.",
+            "- Sign-flip p-value — исследовательский контроль; q-value скорректирован BH по всем слоям и контрастам.",
+            "- Лучший слой не выбирается: публикуется полный профиль слоёв.",
+            "",
+            "| Признак | Контраст | Пар | Медиана LO(D)O cosine по слоям | Доля слоёв с положительным LO(D)O |",
+            "|---|---|---:|---:|---:|",
+        ])
+        for item in cf_summary.get("contrasts", []):
+            loo = item.get("median_loo_domain_cosine_across_layers")
+            positive = item.get("positive_loo_layer_fraction")
+            loo_text = f"{loo:.3f}" if isinstance(loo, (int, float)) else "н/д"
+            positive_text = f"{positive:.1%}" if isinstance(positive, (int, float)) else "н/д"
+            lines.append(
+                f"| {item['label']} | {item['from_label']} → {item['to_label']} | "
+                f"{item['pair_count']} | {loo_text} | {positive_text} |"
+            )
+        lines.extend([
+            "",
+            "Сводные значения — описательные медианы по слоям, а не отдельные тесты гипотез.",
+            "Подробные метрики каждого слоя и контраста находятся в counterfactual_metrics.csv.",
+            "",
+        ])
+    else:
+        lines.extend([str(cf_summary.get("message", "Парные контрасты недоступны.")), ""])
     lines.extend([
         "",
         "## Ограничения",
@@ -526,7 +588,7 @@ def main() -> int:
             )
 
         # No model is loaded and no GPU is required: analysis reads the saved array.
-        metrics, summary = analyze_activations(
+        metrics, counterfactual_metrics, summary = analyze_activations(
             activations,
             manifest,
             alpha=args.alpha,
@@ -534,14 +596,14 @@ def main() -> int:
         )
 
         emit("Сохраняю отчёт, CSV и сводку…", phase="saving")
-        _write_report(args.output, args.run_dir, metrics, summary)
+        _write_report(args.output, args.run_dir, metrics, summary, counterfactual_metrics)
         metadata = {
             "source_run": str(args.run_dir),
             "source_activation_file": str(activation_path),
             "created_at": time.time(),
             "elapsed_seconds": round(time.monotonic() - started, 2),
             "summary": summary,
-            "files": ["analysis_summary.json", "layer_metrics.csv", "report.md"],
+            "files": ["analysis_summary.json", "layer_metrics.csv", "counterfactual_metrics.csv", "report.md"],
         }
         (args.output / "analysis.json").write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2),
