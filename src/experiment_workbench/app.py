@@ -8,12 +8,11 @@ import sys
 import threading
 import tkinter as tk
 from datetime import datetime, timezone
-from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
 from experiment_workbench import __version__
-from experiment_workbench.core.engine_manager import EngineManager, EngineSetupError
+from experiment_workbench.core.engine_manager import EngineManager
 from experiment_workbench.core.event_log import EventLog
 from experiment_workbench.core.model_inspector import ModelInspection, inspect_model_directory
 from experiment_workbench.core.paths import app_data_dir, resource_path
