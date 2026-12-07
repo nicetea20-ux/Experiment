@@ -327,16 +327,12 @@ def analyze_activations(
         "activation_dtype": str(activations.dtype),
         "analysis_method": "grouped ridge linear probe",
         "cross_validation": "leave-one-group-out",
-        "scenario_dataset_versions": sorted({
-            str(row.get("dataset_version", "unknown")) for row in manifest
-        }),
+        "scenario_dataset_versions": dataset_versions,
+        "domains": domains,
+        "small_sample": bool(small_sample),
         "ridge_alpha": float(alpha),
         "targets": best_layers,
-        "warning": (
-            "Показатели являются исследовательской диагностикой, а не доказательством "
-            "эмоциональных переживаний. Нужны независимые перефразирования, расширение "
-            "семантических семейств и проверки устойчивости на новых шаблонах."
-        ),
+        "warning": warning,
     }
     return metrics, summary
 
