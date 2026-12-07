@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
