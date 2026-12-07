@@ -309,7 +309,8 @@ def analyze_counterfactual_activations(
                 if len(usable_vectors) >= 2:
                     for held_index in range(len(usable_vectors)):
                         train = np.delete(usable_vectors, held_index, axis=0)
-                        score = _cosine(usable_vectors[held_index], train.mean(axis=0))
+                        train_unit = np.stack([_unit(vector) for vector in train])
+                        score = _cosine(usable_vectors[held_index], train_unit.mean(axis=0))
                         if score is not None:
                             loo_scores.append(score)
 
