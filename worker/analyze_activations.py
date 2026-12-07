@@ -94,11 +94,14 @@ def _grouped_ridge_predictions(
     labels: np.ndarray,
     groups: np.ndarray,
     alpha: float,
-) -> tuple[np.ndarray, list[float]]:
+    all_classes: np.ndarray | None = None,
+) -> tuple[np.ndarray, list[dict[str, Any]]]:
     """Leave-one-domain-group-out, class-balanced ridge classifier using a dual solve."""
     predictions = np.empty_like(labels)
+    filled = np.zeros(len(labels), dtype=bool)
     unique_groups = np.unique(groups)
-    fold_scores: list[float] = []
+    fold_records: list[dict[str, Any]] = []
+    metric_classes = np.unique(labels) if all_classes is None else all_classes
 
     for group in unique_groups:
         test_mask = groups == group
@@ -106,60 +109,71 @@ def _grouped_ridge_predictions(
         x_train = features[train_mask].astype(np.float64, copy=False)
         x_test = features[test_mask].astype(np.float64, copy=False)
         y_train = labels[train_mask]
+        y_test = labels[test_mask]
         present_classes, class_counts = np.unique(y_train, return_counts=True)
 
         if len(present_classes) == 0:
             raise ValueError(f"После исключения группы {group!r} обучающая выборка пуста.")
         if len(present_classes) == 1:
-            predictions[test_mask] = present_classes[0]
-            fold_scores.append(
-                _balanced_accuracy(labels[test_mask], predictions[test_mask])
+            fold_predictions = np.full(y_test.shape, present_classes[0], dtype=labels.dtype)
+        else:
+            feature_mean = x_train.mean(axis=0)
+            feature_scale = x_train.std(axis=0)
+            feature_scale[feature_scale < 1e-6] = 1.0
+            x_train = (x_train - feature_mean) / feature_scale
+            x_test = (x_test - feature_mean) / feature_scale
+
+            n_train = len(y_train)
+            n_classes = len(present_classes)
+            weights_by_class = {
+                label: n_train / (n_classes * count)
+                for label, count in zip(present_classes, class_counts, strict=True)
+            }
+            sample_weights = np.asarray(
+                [weights_by_class[label] for label in y_train],
+                dtype=np.float64,
             )
-            continue
+            sqrt_weights = np.sqrt(sample_weights)
 
-        feature_mean = x_train.mean(axis=0)
-        feature_scale = x_train.std(axis=0)
-        feature_scale[feature_scale < 1e-6] = 1.0
-        x_train = (x_train - feature_mean) / feature_scale
-        x_test = (x_test - feature_mean) / feature_scale
+            one_hot = np.zeros((n_train, n_classes), dtype=np.float64)
+            class_to_column = {
+                label: index for index, label in enumerate(present_classes)
+            }
+            for row_index, label in enumerate(y_train):
+                one_hot[row_index, class_to_column[label]] = 1.0
 
-        n_train = len(y_train)
-        n_classes = len(present_classes)
-        weights_by_class = {
-            label: n_train / (n_classes * count)
-            for label, count in zip(present_classes, class_counts, strict=True)
-        }
-        sample_weights = np.asarray(
-            [weights_by_class[label] for label in y_train],
-            dtype=np.float64,
+            x_center = np.average(x_train, axis=0, weights=sample_weights)
+            y_center = np.average(one_hot, axis=0, weights=sample_weights)
+            x_weighted = (x_train - x_center) * sqrt_weights[:, None]
+            y_weighted = (one_hot - y_center) * sqrt_weights[:, None]
+
+            gram = x_weighted @ x_weighted.T
+            gram.flat[:: len(gram) + 1] += alpha
+            try:
+                coefficients = x_weighted.T @ np.linalg.solve(gram, y_weighted)
+                scores = (x_test - x_center) @ coefficients + y_center
+                fold_predictions = present_classes[np.argmax(scores, axis=1)]
+            except np.linalg.LinAlgError:
+                fold_predictions = np.full(
+                    y_test.shape, present_classes[0], dtype=labels.dtype
+                )
+
+        predictions[test_mask] = fold_predictions
+        filled[test_mask] = True
+        fold_f1, _ = _macro_f1(y_test, fold_predictions, metric_classes)
+        fold_records.append(
+            {
+                "group_id": str(group),
+                "sample_count": int(len(y_test)),
+                "accuracy": float(np.mean(fold_predictions == y_test)),
+                "balanced_accuracy": _balanced_accuracy(y_test, fold_predictions),
+                "macro_f1": fold_f1,
+            }
         )
-        sqrt_weights = np.sqrt(sample_weights)
 
-        one_hot = np.zeros((n_train, n_classes), dtype=np.float64)
-        class_to_column = {label: index for index, label in enumerate(present_classes)}
-        for row_index, label in enumerate(y_train):
-            one_hot[row_index, class_to_column[label]] = 1.0
-
-        x_center = np.average(x_train, axis=0, weights=sample_weights)
-        y_center = np.average(one_hot, axis=0, weights=sample_weights)
-        x_weighted = (x_train - x_center) * sqrt_weights[:, None]
-        y_weighted = (one_hot - y_center) * sqrt_weights[:, None]
-
-        gram = x_weighted @ x_weighted.T
-        gram.flat[:: len(gram) + 1] += alpha
-        try:
-            coefficients = x_weighted.T @ np.linalg.solve(gram, y_weighted)
-            scores = (x_test - x_center) @ coefficients + y_center
-            predictions[test_mask] = present_classes[np.argmax(scores, axis=1)]
-        except np.linalg.LinAlgError:
-            predictions[test_mask] = present_classes[0]
-
-        fold_scores.append(_balanced_accuracy(labels[test_mask], predictions[test_mask]))
-
-    if np.any(np.equal(predictions, None)):
+    if not np.all(filled):
         raise RuntimeError("Не все сценарии получили out-of-fold предсказание.")
-    return predictions, fold_scores
-
+    return predictions, fold_records
 
 def _classification_summary(
     y_true: np.ndarray,
@@ -244,7 +258,7 @@ def analyze_activations(
         for field, display_name in TARGET_FIELDS.items():
             labels = target_labels[field]
             predictions, fold_balanced = _grouped_ridge_predictions(
-                layer_features, labels, groups, alpha
+                layer_features, labels, groups, alpha, classes
             )
             classes = np.unique(labels)
             macro_f1, per_class_f1 = _macro_f1(labels, predictions, classes)
