@@ -15,7 +15,7 @@ from experiment_workbench.core.paths import app_data_dir
 
 UV_VERSION = "0.13.13"
 UV_ARCHIVE_URL = (
-    "https://github.com/astral-sh/uv/releases/download/"
+    "https://releases.astral.sh/github/uv/releases/download/"
     f"{UV_VERSION}/uv-x86_64-pc-windows-msvc.zip"
 )
 UV_ARCHIVE_SHA256 = "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
@@ -143,18 +143,32 @@ class EngineManager:
                 )
             emit("Контрольная сумма uv подтверждена.")
             with zipfile.ZipFile(archive) as bundle:
-                candidate = next(
-                    (name for name in bundle.namelist() if name.endswith("/uv.exe")),
-                    None,
-                )
+                members = bundle.namelist()
+                candidate = self._find_uv_executable(members)
                 if candidate is None:
-                    raise EngineSetupError("В архиве uv не найден исполняемый файл.")
+                    executable_members = [
+                        name for name in members if name.casefold().endswith(".exe")
+                    ]
+                    available = ", ".join(executable_members[:8]) or "нет EXE-файлов"
+                    raise EngineSetupError(
+                        "В архиве uv не найден uv.exe. "
+                        f"Обнаруженные исполняемые файлы: {available}."
+                    )
                 self.uv_path.write_bytes(bundle.read(candidate))
         except (OSError, urllib.error.URLError, zipfile.BadZipFile) as exc:
             self.uv_path.unlink(missing_ok=True)
             raise EngineSetupError(f"Не удалось подготовить uv: {exc}") from exc
         finally:
             archive.unlink(missing_ok=True)
+
+    @staticmethod
+    def _find_uv_executable(names: list[str]) -> str | None:
+        """Find uv.exe whether the ZIP stores it at its root or in a subdirectory."""
+        for name in names:
+            normalized = name.replace("\\", "/").rstrip("/")
+            if normalized.rsplit("/", 1)[-1].casefold() == "uv.exe":
+                return name
+        return None
 
     @staticmethod
     def _run(command: list[str], emit: Callable[[str], None]) -> None:
