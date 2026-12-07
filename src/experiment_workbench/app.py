@@ -834,7 +834,7 @@ class ExperimentWorkbench(tk.Tk):
                     clean = line.rstrip()
                     if not clean:
                         continue
-                    log_stream.write(clean + "\\n")
+                    log_stream.write(clean + "\n")
                     log_stream.flush()
                     try:
                         message = json.loads(clean)
@@ -899,7 +899,7 @@ class ExperimentWorkbench(tk.Tk):
             )
             messagebox.showinfo(
                 f"{experiment} завершён",
-                f"Эксперимент успешно выполнен.\\n\\nРезультаты:\\n{output}",
+                f"Эксперимент успешно выполнен.\n\nРезультаты:\n{output}",
             )
         else:
             self._set_experiment_state(experiment, "Ошибка", RED)
@@ -911,7 +911,7 @@ class ExperimentWorkbench(tk.Tk):
             messagebox.showerror(
                 f"Ошибка {experiment}",
                 (error or "Worker завершился с ошибкой.")
-                + f"\\n\\nПодробный журнал и результаты:\\n{output}",
+                + f"\n\nПодробный журнал и результаты:\n{output}",
             )
         self.show_page("results")
 
