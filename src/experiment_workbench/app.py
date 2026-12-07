@@ -1217,7 +1217,7 @@ class ExperimentWorkbench(tk.Tk):
             self._set_experiment_state("MOT-EXP1", "Отменено", MUTED)
             self.status_var.set("MOT-EXP1 отменён.")
             return
-        scenarios = resource_path("scenarios/pilot_v1.json")
+        scenarios = resource_path("scenarios/factorial_v2.json")
         self._set_experiment_state("MOT-EXP1", "Выполняется…", GOLD)
         self._set_busy(True, "MOT-EXP1: загружаю модель и собираю активации…")
         self.events.write(
