@@ -40,7 +40,8 @@ def main() -> int:
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
-    emit(f"Загружаю токенизатор и модель; устройство: {device}.")
+    emit("Подготавливаю вычислительное устройство…", phase="preparing")
+    emit(f"Загружаю токенизатор; устройство: {device}.", phase="tokenizer_loading")
     if device == "cuda":
         emit(f"GPU: {torch.cuda.get_device_name(0)}")
     started = time.time()
@@ -51,6 +52,7 @@ def main() -> int:
             local_files_only=True,
             trust_remote_code=False,
         )
+        emit("Загружаю веса модели в память…", phase="model_loading")
         model = AutoModelForCausalLM.from_pretrained(
             str(args.model),
             local_files_only=True,
@@ -106,6 +108,7 @@ def main() -> int:
             })
             emit(
                 f"Обработан сценарий {index}/{len(scenarios)}.",
+                phase="processing",
                 progress=index,
                 total=len(scenarios),
             )
@@ -116,6 +119,7 @@ def main() -> int:
         emit(f"Ошибка во время сбора активаций: {type(exc).__name__}: {exc}")
         return 4
 
+    emit("Сохраняю активации и метаданные…", phase="saving")
     args.output.mkdir(parents=True, exist_ok=True)
     activation_array = np.stack(vectors, axis=0)
     activation_path = args.output / "activations.npz"
