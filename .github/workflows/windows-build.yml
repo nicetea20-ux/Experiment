@@ -9,11 +9,11 @@ on:
       - "worker/**"
       - "scenarios/**"
       - "tests/**"
-      - "docs/WORKBENCH_PLAN.md"
       - "requirements-dev.txt"
       - "requirements-engine.txt"
       - "pyproject.toml"
       - ".github/workflows/windows-build.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
@@ -76,15 +76,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist/ExperimentWorkbench/docs" | Out-Null
           Copy-Item docs/WORKBENCH_PLAN.md dist/ExperimentWorkbench/docs/
           Copy-Item docs/EXPERIMENT_FORMAT.md dist/ExperimentWorkbench/docs/
-          Compress-Archive -Path "dist/ExperimentWorkbench/*" -DestinationPath "ExperimentWorkbench-Windows-x64.zip" -CompressionLevel Fastest -Force
+          Compress-Archive -Path "dist/ExperimentWorkbench/*" -DestinationPath "dist/ExperimentWorkbench-Windows-x64.zip" -CompressionLevel Fastest -Force
 
-      - name: Upload Windows portable package
-        uses: actions/upload-artifact@v4
-        with:
-          name: ExperimentWorkbench-Windows-x64
-          path: ExperimentWorkbench-Windows-x64.zip
-          if-no-files-found: error
-          retention-days: 14
+
 
       - name: Publish rolling pre-release
         if: github.ref == 'refs/heads/main'
@@ -99,5 +93,5 @@ jobs:
             gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title "Experiment Workbench — Continuous Windows Build" --notes "Automatically updated portable Windows x64 desktop application from the main branch. ML Engine and model weights are installed/selected separately by the user." --prerelease --latest=false
             if ($LASTEXITCODE -ne 0) { throw "Could not create rolling pre-release." }
           }
-          gh release upload $env:RELEASE_TAG "ExperimentWorkbench-Windows-x64.zip" --repo $env:GITHUB_REPOSITORY --clobber
+          gh release upload $env:RELEASE_TAG "dist/ExperimentWorkbench-Windows-x64.zip" --repo $env:GITHUB_REPOSITORY --clobber
           if ($LASTEXITCODE -ne 0) { throw "Could not upload the latest Windows package." }
