@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -33,9 +34,18 @@ def main() -> int:
         emit("Файл пилотных сценариев не найден.")
         return 2
 
-    scenarios = json.loads(args.scenarios.read_text(encoding="utf-8"))
+    scenario_bytes = args.scenarios.read_bytes()
+    dataset_sha256 = hashlib.sha256(scenario_bytes).hexdigest()
+    scenarios = json.loads(scenario_bytes.decode("utf-8"))
     if not isinstance(scenarios, list) or not scenarios:
         emit("Набор сценариев пуст или имеет неверный формат.")
+        return 2
+    scenario_ids = [str(row.get("scenario_id", "")) for row in scenarios]
+    if any(not scenario_id for scenario_id in scenario_ids):
+        emit("В наборе обнаружен сценарий без scenario_id.")
+        return 2
+    if len(set(scenario_ids)) != len(scenario_ids):
+        emit("В наборе обнаружены повторяющиеся scenario_id.")
         return 2
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -127,8 +137,18 @@ def main() -> int:
     np.savez_compressed(activation_path, hidden_states=activation_array)
 
     config = model.config
+    dataset_versions = sorted({
+        str(row.get("dataset_version", "legacy_unknown")) for row in scenarios
+    })
+    domains = sorted({
+        str(row.get("domain", row.get("group_id", "unknown"))) for row in scenarios
+    })
     summary = {
         "scenario_count": len(scenarios),
+        "dataset_versions": dataset_versions,
+        "domain_count": len(domains),
+        "domains": domains,
+        "dataset_sha256": dataset_sha256,
         "dataset_versions": sorted({
             str(row.get("dataset_version", "unknown")) for row in scenarios
         }),
@@ -143,6 +163,7 @@ def main() -> int:
         "model_name": args.model.name,
         "elapsed_seconds": round(time.time() - started, 2),
         "activation_file": activation_path.name,
+        "activation_bytes": activation_path.stat().st_size,
     }
     (args.output / "scenario_manifest.json").write_text(
         json.dumps(scenario_rows, ensure_ascii=False, indent=2),
