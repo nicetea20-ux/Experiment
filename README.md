@@ -101,4 +101,5 @@ python -m experiment_workbench
 
 - [Подробный план Workbench](docs/WORKBENCH_PLAN.md)
 - [Формат результатов экспериментов](docs/EXPERIMENT_FORMAT.md)
+- [Дизайн расширенного факторного набора v2](docs/BENCHMARK_V2.md)
 - [Исследовательские этапы и методика](README.md#статус)
