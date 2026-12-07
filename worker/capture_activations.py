@@ -13,7 +13,7 @@ def emit(message: str, **details: Any) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Capture pilot hidden-state activations.")
+    parser = argparse.ArgumentParser(description="Capture hidden-state activations for a versioned scenario set.")
     parser.add_argument("--model", required=True, type=Path)
     parser.add_argument("--scenarios", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -173,7 +173,7 @@ def main() -> int:
         encoding="utf-8",
     )
     emit(
-        "Пилотный сбор завершён. Активации и метаданные сохранены.",
+        "Сбор активаций завершён. Активации и метаданные сохранены.",
         summary=summary,
     )
     return 0
