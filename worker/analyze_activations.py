@@ -313,6 +313,10 @@ def analyze_activations(
             "balanced_accuracy": best["balanced_accuracy"],
             "macro_f1": best["macro_f1"],
             "chance_balanced_accuracy": best["chance_balanced_accuracy"],
+            "fold_balanced_accuracy_mean": best["fold_balanced_accuracy_mean"],
+            "fold_balanced_accuracy_std": best["fold_balanced_accuracy_std"],
+            "fold_balanced_accuracy_ci95": best["fold_balanced_accuracy_ci95"],
+            "per_class_f1": best["per_class_f1"],
             "separation_rms": best["separation_rms"],
         }
 
@@ -421,16 +425,25 @@ def _write_report(
         "",
         "## Лучший слой по balanced accuracy",
         "",
-        "| Цель | Слой | Balanced accuracy | Macro F1 | Случайный baseline |",
-        "|---|---:|---:|---:|---:|",
+        "| Цель | Слой | Balanced accuracy | 95% CI по группам | Macro F1 | Случайный baseline |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for _field, result in summary["targets"].items():
         lines.append(
             f"| {result['label']} | {result['layer_name']} | "
             f"{result['balanced_accuracy']:.3f} | "
+            f"[{result['fold_balanced_accuracy_ci95'][0]:.3f}, "
+            f"{result['fold_balanced_accuracy_ci95'][1]:.3f}] | "
             f"{result['macro_f1']:.3f} | "
             f"{result['chance_balanced_accuracy']:.3f} |"
         )
+    lines.extend(["", "## F1 по классам", ""])
+    for result in summary["targets"].values():
+        scores = ", ".join(
+            f"{label}: {value:.3f}"
+            for label, value in result["per_class_f1"].items()
+        )
+        lines.append(f"- {result['label']}: {scores}")
     lines.extend(["", "## Ограничения", "", summary["warning"], ""])
     (output_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
