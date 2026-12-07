@@ -698,7 +698,7 @@ class ExperimentWorkbench(tk.Tk):
             },
         )
         if not inspection.valid:
-            details = "\\n".join(inspection.errors) or "Каталог модели не прошёл проверку."
+            details = "\n".join(inspection.errors) or "Каталог модели не прошёл проверку."
             self._set_experiment_state(code, "Ошибка модели", RED)
             self.status_var.set(f"{code}: каталог модели не прошёл проверку.")
             messagebox.showerror("Проверка модели", details)
