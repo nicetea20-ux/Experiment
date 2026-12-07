@@ -888,10 +888,13 @@ class ExperimentWorkbench(tk.Tk):
             baseline = result["chance_balanced_accuracy"]
             separation = result["separation_rms"]
             separation_text = f"{separation:.3f}" if isinstance(separation, (int, float)) else "н/д"
+            ci = result.get("fold_balanced_accuracy_ci95", [0.0, 0.0])
+            ci_text = f"[{ci[0]:.3f}, {ci[1]:.3f}]" if len(ci) == 2 else "н/д"
             lines.append(
                 f"• {result['label']}: {result['layer_name']} · "
                 f"BA {score:.3f} (baseline {baseline:.3f}) · "
                 f"macro-F1 {result.get('macro_f1', 0.0):.3f} · "
+                f"95% CI {ci_text} · "
                 f"разброс по группам {result.get('fold_balanced_accuracy_std', 0.0):.3f} · "
                 f"separation RMS {separation_text}"
             )
