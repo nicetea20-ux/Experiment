@@ -117,6 +117,7 @@ def main() -> int:
                 "agency": scenario["agency"],
                 "competence": scenario["competence"],
                 "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+                "prompt_text": prompt,
                 "token_count": int(inputs["input_ids"].shape[-1]),
             })
             emit(
