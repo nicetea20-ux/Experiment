@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import hashlib
 import json
 import os
 import subprocess
@@ -14,9 +15,10 @@ from experiment_workbench.core.paths import app_data_dir
 
 UV_VERSION = "0.13.13"
 UV_ARCHIVE_URL = (
-    "https://releases.astral.sh/github/uv/releases/download/"
+    "https://github.com/astral-sh/uv/releases/download/"
     f"{UV_VERSION}/uv-x86_64-pc-windows-msvc.zip"
 )
+UV_ARCHIVE_SHA256 = "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
 TORCH_INDEX_URL = "https://download.pytorch.org/whl/cu128"
 
 
@@ -133,6 +135,13 @@ class EngineManager:
                         if not chunk:
                             break
                         target.write(chunk)
+            actual_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+            if actual_sha256 != UV_ARCHIVE_SHA256:
+                raise EngineSetupError(
+                    "Контрольная сумма архива uv не совпала. "
+                    "Архив удалён, установка остановлена."
+                )
+            emit("Контрольная сумма uv подтверждена.")
             with zipfile.ZipFile(archive) as bundle:
                 candidate = next(
                     (name for name in bundle.namelist() if name.endswith("/uv.exe")),
