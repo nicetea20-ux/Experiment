@@ -317,6 +317,8 @@ def analyze_activations(
             "fold_balanced_accuracy_std": best["fold_balanced_accuracy_std"],
             "fold_balanced_accuracy_ci95": best["fold_balanced_accuracy_ci95"],
             "per_class_f1": best["per_class_f1"],
+            "confusion_matrix_labels": best["confusion_matrix_labels"],
+            "confusion_matrix": best["confusion_matrix"],
             "separation_rms": best["separation_rms"],
         }
 
@@ -422,6 +424,7 @@ def _write_report(
         f"- Размерность: {summary['hidden_size']}",
         f"- Метод: {summary['analysis_method']}",
         f"- Разбиение: {summary['cross_validation']}",
+        f"- Версия сценариев: {', '.join(summary.get('scenario_dataset_versions', [])) or 'не указана'}",
         "",
         "## Лучший слой по balanced accuracy",
         "",
@@ -444,7 +447,36 @@ def _write_report(
             for label, value in result["per_class_f1"].items()
         )
         lines.append(f"- {result['label']}: {scores}")
-    lines.extend(["", "## Ограничения", "", summary["warning"], ""])
+    lines.extend(["", "## Матрицы ошибок", ""])
+    for result in summary["targets"].values():
+        labels = result["confusion_matrix_labels"]
+        matrix = result["confusion_matrix"]
+        lines.extend([
+            f"### {result['label']} — {result['layer_name']}",
+            "",
+            "Строки — истинный класс; столбцы — предсказанный.",
+            "",
+            "| Истинный \\ Предсказанный | "
+            + " | ".join(labels)
+            + " |",
+            "|---|"
+            + "|".join("---:" for _ in labels)
+            + "|",
+        ])
+        for label, row in zip(labels, matrix, strict=True):
+            lines.append(f"| {label} | " + " | ".join(str(value) for value in row) + " |")
+        lines.append("")
+    lines.extend([
+        "",
+        "## Ограничения",
+        "",
+        "95% интервал — описательный bootstrap по отложенным группам, а не "
+        "гарантия статистической значимости. Выбор лучшего слоя после просмотра "
+        "всех слоёв создаёт риск оптимизма; нужна независимая подтверждающая выборка.",
+        "",
+        summary["warning"],
+        "",
+    ])
     (output_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
