@@ -540,6 +540,385 @@ class ExperimentWorkbench(tk.Tk):
             anchor="w", padx=18, pady=(0, 16)
         )
 
+    def _page_analysis(self) -> None:
+        source_card = self._card(
+            self.body,
+            "Исходный прогон MOT-EXP1",
+            "Выбери завершённый сбор активаций. Анализ читает NPZ и manifest, "
+            "не изменяя исходную папку и не загружая модель повторно.",
+        )
+        source_card.pack(fill="x", pady=(0, 12))
+        self.analysis_run_listbox = tk.Listbox(
+            source_card,
+            bg="#17131d",
+            fg=TEXT,
+            selectbackground=ROSE_DARK,
+            selectforeground="#1c1420",
+            relief="flat",
+            height=4,
+            font=("Consolas", 9),
+        )
+        self.analysis_run_listbox.pack(fill="x", padx=18, pady=(8, 10))
+        actions = tk.Frame(source_card, bg=PANEL)
+        actions.pack(fill="x", padx=18, pady=(0, 14))
+        self._button(
+            actions, "Обновить список", self._refresh_analysis_run_list, compact=True
+        ).pack(side="left")
+        self._button(
+            actions, "Анализировать выбранный прогон",
+            self._start_activation_analysis, primary=True, compact=True,
+        ).pack(side="left", padx=(8, 0))
+        self.analysis_status_var = tk.StringVar(
+            value="Выбери успешный запуск MOT-EXP1."
+        )
+        tk.Label(
+            source_card,
+            textvariable=self.analysis_status_var,
+            bg=PANEL,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+            justify="left",
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+
+        result_card = self._card(
+            self.body,
+            "Первичный анализ",
+            "Grouped ridge linear probes · leave-one-group-out · сравнение по слоям",
+        )
+        result_card.pack(fill="both", expand=True)
+        self.analysis_chart = tk.Canvas(
+            result_card,
+            height=250,
+            bg="#1b1621",
+            highlightthickness=0,
+        )
+        self.analysis_chart.pack(fill="x", padx=18, pady=(8, 8))
+        self.analysis_result_text = tk.Text(
+            result_card,
+            height=7,
+            bg="#1b1621",
+            fg=TEXT,
+            relief="flat",
+            wrap="word",
+            padx=14,
+            pady=10,
+            font=("Segoe UI", 9),
+        )
+        self.analysis_result_text.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        self.analysis_result_text.insert(
+            "1.0",
+            "Здесь появятся лучшие слои по каждой исследуемой переменной, "
+            "метрики grouped cross-validation и ограничения пилотной выборки.",
+        )
+        self.analysis_result_text.configure(state="disabled")
+        self._refresh_analysis_run_list()
+        if self.analysis_output_dir and self.analysis_output_dir.is_dir():
+            self._render_analysis_result(self.analysis_output_dir)
+        else:
+            latest = self._latest_analysis_directory()
+            if latest is not None:
+                self.analysis_output_dir = latest
+                self._render_analysis_result(latest)
+
+    def _refresh_analysis_run_list(self) -> None:
+        if not hasattr(self, "analysis_run_listbox"):
+            return
+        self.analysis_run_paths = []
+        self.analysis_run_listbox.delete(0, "end")
+        root = app_data_dir() / "runs"
+        candidates = sorted(
+            (path for path in root.iterdir() if path.is_dir()),
+            key=lambda path: path.name,
+            reverse=True,
+        ) if root.exists() else []
+        for directory in candidates:
+            try:
+                metadata = json.loads((directory / "run.json").read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if (
+                metadata.get("experiment") != "MOT-EXP1"
+                or metadata.get("status") != "completed"
+                or not (directory / "activations.npz").is_file()
+                or not (directory / "scenario_manifest.json").is_file()
+            ):
+                continue
+            summary = metadata.get("summary", {})
+            summary = summary if isinstance(summary, dict) else {}
+            scenarios = summary.get("scenario_count", "?")
+            model = metadata.get("model_type") or "модель"
+            self.analysis_run_paths.append(directory)
+            self.analysis_run_listbox.insert(
+                "end", f"{directory.name}  |  {model}  |  {scenarios} сценариев"
+            )
+        if self.analysis_run_paths:
+            self.analysis_run_listbox.selection_set(0)
+            self.analysis_status_var.set(
+                f"Найдено завершённых наборов активаций: {len(self.analysis_run_paths)}."
+            )
+        else:
+            self.analysis_status_var.set(
+                "Подходящих прогонов пока нет. Сначала успешно выполни MOT-EXP1."
+            )
+
+    def _latest_analysis_directory(self) -> Path | None:
+        root = app_data_dir() / "analyses"
+        if not root.exists():
+            return None
+        candidates = sorted(
+            (path for path in root.iterdir() if path.is_dir()),
+            key=lambda path: path.name,
+            reverse=True,
+        )
+        for path in candidates:
+            if (path / "analysis_summary.json").is_file():
+                return path
+        return None
+
+    def _start_activation_analysis(self) -> None:
+        if self.is_busy:
+            return
+        selection = self.analysis_run_listbox.curselection()
+        if not selection or selection[0] >= len(self.analysis_run_paths):
+            messagebox.showinfo(
+                "Нет выбранного набора",
+                "Выбери завершённый прогон MOT-EXP1 со сброшенными активациями.",
+            )
+            return
+        if not self.engine.is_ready():
+            messagebox.showwarning(
+                "Нужен ML Engine",
+                "Для анализа нужен подготовленный ML Engine с NumPy.",
+            )
+            return
+        source_run = self.analysis_run_paths[selection[0]]
+        confirmed = messagebox.askyesno(
+            "Первичный анализ активаций",
+            "Будут прочитаны сохранённые hidden states и рассчитаны grouped linear probes "
+            "для валентности, неопределённости, агентности и компетентности. "
+            "Модель повторно не загружается. Исходные файлы не изменяются. Продолжить?",
+        )
+        if not confirmed:
+            return
+        analysis_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        output = app_data_dir() / "analyses" / analysis_id
+        output.mkdir(parents=True, exist_ok=True)
+        self.analysis_status_var.set(f"Анализируется набор {source_run.name}…")
+        self.events.write(
+            "activation_analysis_started",
+            {"source_run": source_run.name, "analysis_id": analysis_id},
+        )
+        self._set_busy(
+            True,
+            "Анализ активаций: читаю массивы и готовлю grouped linear probes…",
+        )
+        threading.Thread(
+            target=self._run_activation_analysis_worker,
+            args=(source_run, output),
+            daemon=True,
+        ).start()
+
+    def _run_activation_analysis_worker(
+        self, source_run: Path, output: Path
+    ) -> None:
+        worker = resource_path("worker/analyze_activations.py")
+        log_path = output / "analysis-worker.log"
+        error: str | None = None
+        exit_code = 1
+        try:
+            if not worker.is_file():
+                raise FileNotFoundError(f"Файл анализа не найден: {worker}")
+            command = [
+                str(self.engine.python_path),
+                str(worker),
+                "--run-dir",
+                str(source_run),
+                "--output",
+                str(output),
+            ]
+            self._post_log("Запуск read-only анализа сохранённых активаций…")
+            with log_path.open("w", encoding="utf-8") as log_stream:
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    **hidden_process_options(),
+                )
+                assert process.stdout is not None
+                for line in process.stdout:
+                    clean = line.rstrip()
+                    if not clean:
+                        continue
+                    log_stream.write(clean + "\\n")
+                    log_stream.flush()
+                    self._handle_worker_line(clean, "Анализ")
+                exit_code = process.wait()
+            if exit_code != 0:
+                error = "Анализатор завершился с ошибкой. Подробности находятся в analysis-worker.log."
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            self._post_log(f"ОШИБКА анализа: {error}")
+
+        self.events.write(
+            "activation_analysis_completed" if exit_code == 0 else "activation_analysis_failed",
+            {
+                "source_run": source_run.name,
+                "analysis_directory": str(output),
+                "exit_code": exit_code,
+                "error": error[:1000] if error else None,
+            },
+        )
+        self._post_ui(
+            self._finish_activation_analysis,
+            exit_code == 0,
+            str(output),
+            error,
+        )
+
+    def _finish_activation_analysis(
+        self, success: bool, output: str, error: str | None = None
+    ) -> None:
+        self._set_busy(
+            False,
+            "Первичный анализ завершён." if success else "Анализ завершился с ошибкой.",
+            success=success,
+        )
+        if success:
+            self.analysis_output_dir = Path(output)
+            self.analysis_status_var.set(
+                "Отчёт готов. Исходные активации остались без изменений."
+            )
+            self.show_page("analysis")
+            self._render_analysis_result(self.analysis_output_dir)
+            self.events.write("activation_analysis_report_opened", {"directory": output})
+        else:
+            self.analysis_status_var.set("Не удалось выполнить анализ.")
+            messagebox.showerror(
+                "Ошибка анализа",
+                (error or "Неизвестная ошибка.") + f"\\n\\nРабочая папка:\\n{output}",
+            )
+
+    def _render_analysis_result(self, directory: Path) -> None:
+        if not hasattr(self, "analysis_result_text"):
+            return
+        summary_path = directory / "analysis_summary.json"
+        if not summary_path.is_file():
+            return
+        try:
+            payload = json.loads(summary_path.read_text(encoding="utf-8"))
+            summary = payload["summary"]
+            metrics = payload["layer_metrics"]
+        except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+            self.analysis_result_text.configure(state="normal")
+            self.analysis_result_text.delete("1.0", "end")
+            self.analysis_result_text.insert("1.0", f"Не удалось прочитать отчёт: {exc}")
+            self.analysis_result_text.configure(state="disabled")
+            return
+
+        lines = [
+            f"Сценариев: {summary['scenario_count']} · Групп: {summary['group_count']} · "
+            f"Слоёв: {summary['transformer_layer_count']}",
+            "",
+            "Лучшие слои по balanced accuracy:",
+        ]
+        for result in summary["targets"].values():
+            score = result["balanced_accuracy"]
+            baseline = result["chance_balanced_accuracy"]
+            separation = result["separation_rms"]
+            separation_text = f"{separation:.3f}" if isinstance(separation, (int, float)) else "н/д"
+            lines.append(
+                f"• {result['label']}: {result['layer_name']} · "
+                f"BA {score:.3f} (baseline {baseline:.3f}) · separation RMS {separation_text}"
+            )
+        lines.extend(
+            [
+                "",
+                summary["warning"],
+                "",
+                f"Файлы отчёта: {directory}",
+                "analysis_summary.json · layer_metrics.csv · report.md · analysis-worker.log",
+            ]
+        )
+        self.analysis_result_text.configure(state="normal")
+        self.analysis_result_text.delete("1.0", "end")
+        self.analysis_result_text.insert("1.0", "\\n".join(lines))
+        self.analysis_result_text.configure(state="disabled")
+        self._draw_analysis_chart(metrics, summary["transformer_layer_count"])
+
+    def _draw_analysis_chart(
+        self, metrics: list[dict[str, Any]], transformer_layer_count: int
+    ) -> None:
+        canvas = self.analysis_chart
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 720)
+        height = 250
+        canvas.configure(height=height)
+        left, right, top, bottom = 54, width - 190, 24, height - 38
+        plot_height = bottom - top
+        plot_width = right - left
+        for tick in (0.0, 0.25, 0.5, 0.75, 1.0):
+            y = bottom - tick * plot_height
+            canvas.create_line(left, y, right, y, fill="#493b4e", dash=(2, 4))
+            canvas.create_text(
+                left - 10, y, text=f"{tick:.2f}", fill=MUTED,
+                anchor="e", font=("Segoe UI", 8),
+            )
+        canvas.create_text(
+            left, 10, text="Balanced accuracy по слоям",
+            fill=TEXT, anchor="w", font=("Segoe UI Semibold", 9),
+        )
+        if transformer_layer_count > 0:
+            for layer in (0, transformer_layer_count):
+                x = left + layer / transformer_layer_count * plot_width
+                canvas.create_text(
+                    x, bottom + 16,
+                    text="Emb." if layer == 0 else str(layer),
+                    fill=MUTED, font=("Segoe UI", 8),
+                )
+        colors = {
+            "valence": ROSE,
+            "uncertainty": MINT,
+            "agency": GOLD,
+            "competence": "#a8a9e8",
+        }
+        labels = {
+            "valence": "Валентность",
+            "uncertainty": "Неопределённость",
+            "agency": "Агентность",
+            "competence": "Компетентность",
+        }
+        for target, color in colors.items():
+            rows = sorted(
+                (row for row in metrics if row["target"] == target),
+                key=lambda row: row["layer_index"],
+            )
+            if not rows:
+                continue
+            points: list[float] = []
+            for row in rows:
+                x = left + (
+                    row["layer_index"] / max(1, transformer_layer_count)
+                ) * plot_width
+                y = bottom - float(row["balanced_accuracy"]) * plot_height
+                points.extend([x, y])
+            if len(points) >= 4:
+                canvas.create_line(*points, fill=color, width=2, smooth=False)
+            last_x = right + 12
+            last_y = top + list(colors).index(target) * 24
+            canvas.create_line(last_x, last_y, last_x + 18, last_y, fill=color, width=3)
+            canvas.create_text(
+                last_x + 24, last_y, text=labels[target], fill=TEXT,
+                anchor="w", font=("Segoe UI", 8),
+            )
+
+        controls = tk.Frame(self.analysis_result_text.master, bg=PANEL)
+        # Reuse a single button row only when opening a completed report.
+        controls.destroy()
+
     def _page_journal(self) -> None:
         card = self._card(
             self.body, "Журнал событий",
