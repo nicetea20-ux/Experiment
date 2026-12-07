@@ -36,6 +36,17 @@ MINT = "#9fd4c2"
 GOLD = "#e7c58a"
 RED = "#e58f98"
 
+SCENARIO_SET_OPTIONS = {
+    "balanced_v2": "Расширенный набор v2 · 192 сценария (8 контекстов)",
+    "factorial_v2": "Факторный набор v2 · 144 сценария (6 групп)",
+    "pilot_v1": "Быстрый пилот v1 · 16 сценариев",
+}
+SCENARIO_SET_FILES = {
+    "balanced_v2": "scenarios/benchmark_v2.json",
+    "factorial_v2": "scenarios/factorial_v2.json",
+    "pilot_v1": "scenarios/pilot_v1.json",
+}
+
 
 class ExperimentWorkbench(tk.Tk):
     def __init__(self) -> None:
@@ -51,6 +62,10 @@ class ExperimentWorkbench(tk.Tk):
         self.events = EventLog()
         self.engine = EngineManager()
         self.model_path = tk.StringVar(value=self.settings.get("model_path", ""))
+        selected_scenario_set = self.settings.get("scenario_set", "balanced_v2")
+        if selected_scenario_set not in SCENARIO_SET_OPTIONS:
+            selected_scenario_set = "balanced_v2"
+        self.scenario_set_var = tk.StringVar(value=selected_scenario_set)
         self.status_var = tk.StringVar(value="Лаборатория готова к работе")
         self.operation_var = tk.StringVar(value="Готово к работе")
         self.operation_detail_var = tk.StringVar(value="Ожидание")
@@ -388,6 +403,35 @@ class ExperimentWorkbench(tk.Tk):
             "появятся здесь и в разделе «Результаты».",
         )
         intro.pack(fill="x", pady=(0, 12))
+
+        scenario_card = self._card(
+            self.body,
+            "Набор сценариев для MOT-EXP1",
+            "Расширенный набор проверяет перенос между восемью предметными областями. "
+            "Старый факторный набор и быстрый пилот сохранены для сравнения.",
+        )
+        scenario_card.pack(fill="x", pady=(0, 12))
+        scenario_row = tk.Frame(scenario_card, bg=PANEL)
+        scenario_row.pack(fill="x", padx=18, pady=(8, 14))
+        self.scenario_set_combo = ttk.Combobox(
+            scenario_row,
+            state="readonly",
+            width=54,
+            values=list(SCENARIO_SET_OPTIONS.values()),
+        )
+        self.scenario_set_combo.set(SCENARIO_SET_OPTIONS[self.scenario_set_var.get()])
+        self.scenario_set_combo.pack(side="left")
+        self.scenario_set_combo.bind(
+            "<<ComboboxSelected>>", self._on_scenario_set_changed
+        )
+        tk.Label(
+            scenario_row,
+            text="Выбор сохраняется автоматически",
+            bg=PANEL,
+            fg=MUTED,
+            font=("Segoe UI", 8),
+        ).pack(side="left", padx=12)
+
         steps = [
             (
                 "MOT-EXP0", "Проверка модели",
@@ -396,7 +440,7 @@ class ExperimentWorkbench(tk.Tk):
             ),
             (
                 "MOT-EXP1", "Пилотный сбор активаций",
-                "Обрабатывает синтетические сценарии и сохраняет hidden states каждого слоя.",
+                "Собирает hidden states по выбранному набору и сохраняет полную информацию о сценариях.",
                 "Запустить пилотный сбор", self.run_pilot, True,
             ),
             (
@@ -647,10 +691,19 @@ class ExperimentWorkbench(tk.Tk):
             summary = metadata.get("summary", {})
             summary = summary if isinstance(summary, dict) else {}
             scenarios = summary.get("scenario_count", "?")
+            dataset_versions = summary.get("dataset_versions", [])
+            dataset_label = (
+                ", ".join(str(item) for item in dataset_versions)
+                if isinstance(dataset_versions, list) and dataset_versions
+                else str(metadata.get("scenario_set", "legacy/pilot"))
+            )
+            domains = summary.get("domain_count", summary.get("group_count", "?"))
             model = metadata.get("model_type") or "модель"
             self.analysis_run_paths.append(directory)
             self.analysis_run_listbox.insert(
-                "end", f"{directory.name}  |  {model}  |  {scenarios} сценариев"
+                "end",
+                f"{directory.name}  |  {dataset_label}  |  "
+                f"{scenarios} сцен. / {domains} групп  |  {model}",
             )
         if self.analysis_run_paths:
             self.analysis_run_listbox.selection_set(0)
@@ -821,7 +874,9 @@ class ExperimentWorkbench(tk.Tk):
             return
 
         lines = [
+            f"Набор: {', '.join(summary.get('dataset_versions', [])) or 'не указан'}",
             f"Сценариев: {summary['scenario_count']} · Групп: {summary['group_count']} · "
+            f"Доменов: {summary.get('domain_count', summary['group_count'])} · "
             f"Слоёв: {summary['transformer_layer_count']}",
             "",
             "Лучшие слои по balanced accuracy:",
@@ -833,7 +888,10 @@ class ExperimentWorkbench(tk.Tk):
             separation_text = f"{separation:.3f}" if isinstance(separation, (int, float)) else "н/д"
             lines.append(
                 f"• {result['label']}: {result['layer_name']} · "
-                f"BA {score:.3f} (baseline {baseline:.3f}) · separation RMS {separation_text}"
+                f"BA {score:.3f} (baseline {baseline:.3f}) · "
+                f"macro-F1 {result.get('macro_f1', 0.0):.3f} · "
+                f"разброс по группам {result.get('fold_balanced_accuracy_std', 0.0):.3f} · "
+                f"separation RMS {separation_text}"
             )
         lines.extend(
             [
@@ -1195,6 +1253,20 @@ class ExperimentWorkbench(tk.Tk):
             daemon=True,
         ).start()
 
+    def _on_scenario_set_changed(self, _event: object | None = None) -> None:
+        selected_label = self.scenario_set_combo.get()
+        selected_id = next(
+            (
+                key for key, label in SCENARIO_SET_OPTIONS.items()
+                if label == selected_label
+            ),
+            "balanced_v2",
+        )
+        self.scenario_set_var.set(selected_id)
+        self.settings["scenario_set"] = selected_id
+        self.settings_store.save(self.settings)
+        self.status_var.set(f"Выбран набор MOT-EXP1: {selected_label}")
+
     def run_pilot(self) -> None:
         if self.is_busy:
             return
@@ -1208,21 +1280,49 @@ class ExperimentWorkbench(tk.Tk):
                 "Сначала подготовь ML Engine на вкладке «Обзор».",
             )
             return
+
+        scenario_set_id = self.scenario_set_var.get()
+        scenario_relative_path = SCENARIO_SET_FILES[scenario_set_id]
+        scenarios = resource_path(scenario_relative_path)
+        scenario_label = SCENARIO_SET_OPTIONS[scenario_set_id]
+        try:
+            scenario_rows = json.loads(scenarios.read_text(encoding="utf-8"))
+            if not isinstance(scenario_rows, list) or not scenario_rows:
+                raise ValueError("Набор сценариев пуст или имеет неверный формат.")
+            scenario_count = len(scenario_rows)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            self._set_experiment_state("MOT-EXP1", "Ошибка набора", RED)
+            messagebox.showerror(
+                "Набор сценариев недоступен",
+                f"Не удалось прочитать {scenarios.name}: {exc}",
+            )
+            return
+
         confirmed = messagebox.askyesno(
-            "MOT-EXP1 · пилот",
-            "Будет выполнен первый локальный сбор hidden states по синтетическим сценариям. "
-            "Результаты сохранятся отдельно, веса модели не изменяются. Запустить?",
+            "MOT-EXP1 · сбор активаций",
+            f"Выбран набор: {scenario_label}.\\n"
+            f"Будет обработано {scenario_count} синтетических сценариев. "
+            "Модель загрузится один раз; исходные веса не изменяются. "
+            "Результаты сохранятся в новой папке и не затронут старые запуски. Запустить?",
         )
         if not confirmed:
             self._set_experiment_state("MOT-EXP1", "Отменено", MUTED)
             self.status_var.set("MOT-EXP1 отменён.")
             return
-        scenarios = resource_path("scenarios/factorial_v2.json")
+
         self._set_experiment_state("MOT-EXP1", "Выполняется…", GOLD)
-        self._set_busy(True, "MOT-EXP1: загружаю модель и собираю активации…")
+        self._set_busy(
+            True,
+            f"MOT-EXP1: собираю активации · {scenario_count} сценариев…",
+        )
         self.events.write(
             "experiment_started",
-            {"experiment": "MOT-EXP1", "model_type": inspection.model_type},
+            {
+                "experiment": "MOT-EXP1",
+                "model_type": inspection.model_type,
+                "scenario_set": scenario_set_id,
+                "scenario_count": scenario_count,
+            },
         )
         threading.Thread(
             target=self._run_experiment_worker,
@@ -1231,6 +1331,11 @@ class ExperimentWorkbench(tk.Tk):
                 inspection,
                 "worker/capture_activations.py",
                 ["--scenarios", str(scenarios)],
+                {
+                    "scenario_set": scenario_set_id,
+                    "scenario_file": scenarios.name,
+                    "scenario_count_expected": scenario_count,
+                },
             ),
             daemon=True,
         ).start()
@@ -1241,6 +1346,7 @@ class ExperimentWorkbench(tk.Tk):
         inspection: ModelInspection,
         worker_relative_path: str,
         extra_arguments: list[str],
+        run_details: dict[str, Any] | None = None,
     ) -> None:
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         output = app_data_dir() / "runs" / run_id
@@ -1254,6 +1360,7 @@ class ExperimentWorkbench(tk.Tk):
             "model_type": inspection.model_type,
             "status": "running",
             "worker": worker_relative_path,
+            **(run_details or {}),
         }
         run_file = output / "run.json"
         log_file = output / "worker.log"
