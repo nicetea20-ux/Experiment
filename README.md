@@ -35,9 +35,9 @@
 
 ## Windows-приложение
 
-Последний portable ZIP публикуется в rolling pre-release:
+Стабильный выпуск: **[Experiment Workbench v0.1.0](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.1.0)**.
 
-**[Experiment Workbench — Continuous Windows Build](https://github.com/nicetea20-ux/Experiment/releases/tag/experiment-continuous)**
+Предварительная сборка следующей версии: **[Experiment Workbench v0.2.0-dev.1 — DEV-6.1](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.2.0-dev.1)**. Это prerelease для проверки парного контрфактического анализа; не использовать как подтверждённый научный релиз до проверки на локальном наборе активаций.
 
 Внутри:
 - ExperimentWorkbench.exe;
