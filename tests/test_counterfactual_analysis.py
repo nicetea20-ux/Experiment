@@ -68,7 +68,8 @@ def test_counterfactual_analysis_is_independent_of_manifest_order():
     shuffled, _ = analyze_counterfactual_activations(
         activations[order], [manifest[index] for index in order]
     )
-    key = lambda row: (row["layer_index"], row["target"], row["contrast"])
+    def key(row):
+        return row["layer_index"], row["target"], row["contrast"]
     expected_map = {key(row): row for row in expected}
     shuffled_map = {key(row): row for row in shuffled}
     assert expected_map.keys() == shuffled_map.keys()
