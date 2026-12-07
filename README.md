@@ -76,7 +76,7 @@ ruff check .
 python -m experiment_workbench
 ```
 
-Сборка portable-пакета выполняется Windows GitHub Actions. ML Engine не собирается и не запускается в CI; GitHub Actions проверяет desktop-код и запускает smoke-test EXE.
+Сборка portable-пакета выполняется Windows GitHub Actions. ZIP создаётся во временной рабочей папке runner и сразу публикуется в rolling pre-release `experiment-continuous`; Actions Artifacts не используются для хранения сборки. Ручная диагностика выводит отчёт в job summary без отдельного artifact. ML Engine не собирается и не запускается в CI; GitHub Actions проверяет desktop-код и запускает smoke-test EXE.
 
 ## Документация
 
