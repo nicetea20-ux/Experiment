@@ -8,6 +8,8 @@ import subprocess
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from experiment_workbench.core.process import hidden_process_options
+
 
 @dataclass
 class GpuInfo:
@@ -81,6 +83,7 @@ def _nvidia_gpus() -> tuple[list[GpuInfo], bool, list[str]]:
             errors="replace",
             timeout=8,
             check=False,
+            **hidden_process_options(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return [], True, [f"Не удалось опросить NVIDIA GPU: {exc}"]
