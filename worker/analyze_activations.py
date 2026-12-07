@@ -5,7 +5,7 @@ import csv
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -134,6 +134,7 @@ def analyze_activations(
     activations: np.ndarray,
     manifest: list[dict[str, Any]],
     alpha: float = 10.0,
+    progress_callback: Callable[[int, int, str], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if activations.ndim != 3:
         raise ValueError(
@@ -191,6 +192,12 @@ def analyze_activations(
                     "folds": int(folds),
                     "ridge_alpha": float(alpha),
                 }
+            )
+        if progress_callback is not None:
+            progress_callback(
+                layer_index + 1,
+                layer_count,
+                f"Проанализирован слой {layer_index + 1}/{layer_count}.",
             )
 
     best_layers: dict[str, dict[str, Any]] = {}
@@ -336,21 +343,21 @@ def main() -> int:
             "Считаю grouped linear probes по слоям…",
             phase="analysis",
         )
-        metrics: list[dict[str, Any]] = []
-        summary: dict[str, Any] | None = None
-
-        # Compute one layer at a time so memory remains bounded on the target PC.
-        layer_count = activations.shape[1]
-        # analyze_activations validates and computes the full metrics table. Its input
-        # is the existing compressed array; no model is loaded and no GPU is required.
-        metrics, summary = analyze_activations(activations, manifest, alpha=args.alpha)
-        for layer_index in range(layer_count):
+        def report_layer(current: int, total: int, message: str) -> None:
             emit(
-                f"Проанализирован слой {layer_index + 1}/{layer_count}.",
+                message,
                 phase="analysis",
-                progress=layer_index + 1,
-                total=layer_count,
+                progress=current,
+                total=total,
             )
+
+        # No model is loaded and no GPU is required: analysis reads the saved array.
+        metrics, summary = analyze_activations(
+            activations,
+            manifest,
+            alpha=args.alpha,
+            progress_callback=report_layer,
+        )
 
         emit("Сохраняю отчёт, CSV и сводку…", phase="saving")
         _write_report(args.output, args.run_dir, metrics, summary)
