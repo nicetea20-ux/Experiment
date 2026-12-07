@@ -94,12 +94,11 @@ def _grouped_ridge_predictions(
     labels: np.ndarray,
     groups: np.ndarray,
     alpha: float,
-) -> tuple[np.ndarray, list[dict[str, Any]]]:
-    """Leave-one-group-out, class-balanced ridge classifier using a dual solve."""
+) -> tuple[np.ndarray, list[float]]:
+    """Leave-one-domain-group-out, class-balanced ridge classifier using a dual solve."""
     predictions = np.empty_like(labels)
     unique_groups = np.unique(groups)
-    n_samples = len(labels)
-    fold_records: list[dict[str, Any]] = []
+    fold_scores: list[float] = []
 
     for group in unique_groups:
         test_mask = groups == group
@@ -110,64 +109,80 @@ def _grouped_ridge_predictions(
         present_classes, class_counts = np.unique(y_train, return_counts=True)
 
         if len(present_classes) == 0:
-            predictions[test_mask] = labels[0]
-        elif len(present_classes) == 1:
+            raise ValueError(f"После исключения группы {group!r} обучающая выборка пуста.")
+        if len(present_classes) == 1:
             predictions[test_mask] = present_classes[0]
-        else:
-
-            feature_mean = x_train.mean(axis=0)
-            feature_scale = x_train.std(axis=0)
-            feature_scale[feature_scale < 1e-6] = 1.0
-            x_train = (x_train - feature_mean) / feature_scale
-            x_test = (x_test - feature_mean) / feature_scale
-
-            n_train = len(y_train)
-            n_classes = len(present_classes)
-            weights_by_class = {
-                label: n_train / (n_classes * count)
-                for label, count in zip(present_classes, class_counts, strict=True)
-            }
-            sample_weights = np.asarray(
-                [weights_by_class[label] for label in y_train],
-                dtype=np.float64,
+            fold_scores.append(
+                _balanced_accuracy(labels[test_mask], predictions[test_mask])
             )
-            sqrt_weights = np.sqrt(sample_weights)
+            continue
 
-            one_hot = np.zeros((n_train, n_classes), dtype=np.float64)
-            class_to_column = {label: index for index, label in enumerate(present_classes)}
-            for row_index, label in enumerate(y_train):
-                one_hot[row_index, class_to_column[label]] = 1.0
+        feature_mean = x_train.mean(axis=0)
+        feature_scale = x_train.std(axis=0)
+        feature_scale[feature_scale < 1e-6] = 1.0
+        x_train = (x_train - feature_mean) / feature_scale
+        x_test = (x_test - feature_mean) / feature_scale
 
-            x_center = np.average(x_train, axis=0, weights=sample_weights)
-            y_center = np.average(one_hot, axis=0, weights=sample_weights)
-            x_weighted = (x_train - x_center) * sqrt_weights[:, None]
-            y_weighted = (one_hot - y_center) * sqrt_weights[:, None]
-
-            gram = x_weighted @ x_weighted.T
-            gram.flat[:: len(gram) + 1] += alpha
-            try:
-                coefficients = x_weighted.T @ np.linalg.solve(gram, y_weighted)
-                scores = (x_test - x_center) @ coefficients + y_center
-                predictions[test_mask] = present_classes[np.argmax(scores, axis=1)]
-            except np.linalg.LinAlgError:
-                predictions[test_mask] = present_classes[0]
-
-        fold_true = labels[test_mask]
-        fold_pred = predictions[test_mask]
-        fold_records.append(
-            {
-                "group_id": str(group),
-                "sample_count": int(np.sum(test_mask)),
-                "accuracy": float(np.mean(fold_true == fold_pred)),
-                "balanced_accuracy": _balanced_accuracy(fold_true, fold_pred),
-                "macro_f1": _macro_f1(fold_true, fold_pred)[0],
-            }
+        n_train = len(y_train)
+        n_classes = len(present_classes)
+        weights_by_class = {
+            label: n_train / (n_classes * count)
+            for label, count in zip(present_classes, class_counts, strict=True)
+        }
+        sample_weights = np.asarray(
+            [weights_by_class[label] for label in y_train],
+            dtype=np.float64,
         )
+        sqrt_weights = np.sqrt(sample_weights)
 
-    if len(predictions) != n_samples:
+        one_hot = np.zeros((n_train, n_classes), dtype=np.float64)
+        class_to_column = {label: index for index, label in enumerate(present_classes)}
+        for row_index, label in enumerate(y_train):
+            one_hot[row_index, class_to_column[label]] = 1.0
+
+        x_center = np.average(x_train, axis=0, weights=sample_weights)
+        y_center = np.average(one_hot, axis=0, weights=sample_weights)
+        x_weighted = (x_train - x_center) * sqrt_weights[:, None]
+        y_weighted = (one_hot - y_center) * sqrt_weights[:, None]
+
+        gram = x_weighted @ x_weighted.T
+        gram.flat[:: len(gram) + 1] += alpha
+        try:
+            coefficients = x_weighted.T @ np.linalg.solve(gram, y_weighted)
+            scores = (x_test - x_center) @ coefficients + y_center
+            predictions[test_mask] = present_classes[np.argmax(scores, axis=1)]
+        except np.linalg.LinAlgError:
+            predictions[test_mask] = present_classes[0]
+
+        fold_scores.append(_balanced_accuracy(labels[test_mask], predictions[test_mask]))
+
+    if np.any(np.equal(predictions, None)):
         raise RuntimeError("Не все сценарии получили out-of-fold предсказание.")
-    return predictions, fold_records
+    return predictions, fold_scores
 
+
+def _classification_summary(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    classes: np.ndarray,
+) -> tuple[float, list[list[int]]]:
+    """Return macro-F1 and a confusion matrix with true rows and predicted columns."""
+    matrix = np.zeros((len(classes), len(classes)), dtype=np.int64)
+    class_to_index = {label: index for index, label in enumerate(classes)}
+    for actual, predicted in zip(y_true, y_pred, strict=True):
+        if actual in class_to_index and predicted in class_to_index:
+            matrix[class_to_index[actual], class_to_index[predicted]] += 1
+
+    f1_scores: list[float] = []
+    for index in range(len(classes)):
+        true_positive = int(matrix[index, index])
+        false_positive = int(matrix[:, index].sum() - true_positive)
+        false_negative = int(matrix[index, :].sum() - true_positive)
+        denominator = 2 * true_positive + false_positive + false_negative
+        f1_scores.append(
+            (2 * true_positive / denominator) if denominator else 0.0
+        )
+    return float(np.mean(f1_scores)), matrix.tolist()
 
 def _separation_score(features: np.ndarray, labels: np.ndarray) -> float | None:
     """RMS standardized mean difference for binary labels, excluding neutral valence."""
@@ -287,6 +302,22 @@ def analyze_activations(
             "separation_rms": best["separation_rms"],
         }
 
+    dataset_versions = sorted({
+        str(row.get("dataset_version", "legacy_unknown")) for row in manifest
+    })
+    domains = sorted({
+        str(row.get("domain", row.get("group_id", "unknown"))) for row in manifest
+    })
+    small_sample = activations.shape[0] < 96 or len(np.unique(groups)) < 6
+    warning = (
+        "Небольшой пилотный набор: результаты предназначены только для проверки "
+        "аналитического конвейера и не являются научным свидетельством."
+        if small_sample else
+        "Расширенный синтетический набор проверяет перенос между доменными группами, "
+        "но не доказывает наличие субъективных переживаний. Максимум по слоям является "
+        "исследовательским выбором и может быть оптимистичным из-за просмотра всех слоёв; "
+        "нужна независимая подтверждающая выборка."
+    )
     summary = {
         "scenario_count": int(activations.shape[0]),
         "hidden_state_count": int(activations.shape[1]),
