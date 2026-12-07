@@ -640,7 +640,7 @@ class ExperimentWorkbench(tk.Tk):
                     self._post_log(clean)
             code = process.wait()
             run_metadata["status"] = "completed" if code == 0 else "failed"
-            run_metadata["finished_at"] = datetime.now(timezone.utc).isoformat()
+            run_metadata["finished_at"] = datetime.now(UTC).isoformat()
             run_metadata["exit_code"] = code
             if code != 0:
                 run_metadata["error"] = "Worker завершился с ошибкой. Подробности — в журнале."
@@ -654,7 +654,7 @@ class ExperimentWorkbench(tk.Tk):
         except Exception as exc:
             run_metadata["status"] = "failed"
             run_metadata["error"] = str(exc)
-            run_metadata["finished_at"] = datetime.now(timezone.utc).isoformat()
+            run_metadata["finished_at"] = datetime.now(UTC).isoformat()
             (output / "run.json").write_text(
                 json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
             )
