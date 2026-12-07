@@ -691,7 +691,9 @@ class ExperimentWorkbench(tk.Tk):
             summary = metadata.get("summary", {})
             summary = summary if isinstance(summary, dict) else {}
             scenarios = summary.get("scenario_count", "?")
-            dataset_versions = summary.get("dataset_versions", [])
+            dataset_versions = summary.get(
+                "dataset_versions", summary.get("scenario_dataset_versions", [])
+            )
             dataset_label = (
                 ", ".join(str(item) for item in dataset_versions)
                 if isinstance(dataset_versions, list) and dataset_versions
@@ -874,9 +876,9 @@ class ExperimentWorkbench(tk.Tk):
             return
 
         lines = [
-            f"Набор: {', '.join(summary.get('dataset_versions', [])) or 'не указан'}",
+            f"Набор: {', '.join(summary.get('dataset_versions', summary.get('scenario_dataset_versions', []))) or 'не указан'}",
             f"Сценариев: {summary['scenario_count']} · Групп: {summary['group_count']} · "
-            f"Доменов: {summary.get('domain_count', summary['group_count'])} · "
+            f"Доменов: {summary.get('domain_count', len(summary.get('domains', [])) or summary['group_count'])} · "
             f"Слоёв: {summary['transformer_layer_count']}",
             "",
             "Лучшие слои по balanced accuracy:",
