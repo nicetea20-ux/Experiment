@@ -65,3 +65,40 @@ def test_factorial_v2_is_balanced_and_factors_are_independent():
             assert len(pairs) == len(set(row[first] for row in scenarios)) * len(
                 set(row[second] for row in scenarios)
             )
+
+
+def test_balanced_factorial_v2_covers_all_factor_combinations_in_each_domain():
+    scenarios = json.loads(
+        (resource_path("scenarios/benchmark_v2.json")).read_text(encoding="utf-8")
+    )
+
+    expected_combinations = {
+        (valence, uncertainty, agency, competence)
+        for valence in (-1, 0, 1)
+        for uncertainty in (0, 1)
+        for agency in (0, 1)
+        for competence in (0, 1)
+    }
+    groups = {row["group_id"] for row in scenarios}
+
+    assert len(scenarios) == 192
+    assert len({row["scenario_id"] for row in scenarios}) == 192
+    assert {row["dataset_version"] for row in scenarios} == {"balanced_factorial_v2"}
+    assert len(groups) == 8
+
+    for group_id in groups:
+        rows = [row for row in scenarios if row["group_id"] == group_id]
+        combinations = {
+            (row["valence"], row["uncertainty"], row["agency"], row["competence"])
+            for row in rows
+        }
+        assert len(rows) == 24
+        assert combinations == expected_combinations
+        assert len({row["domain"] for row in rows}) == 1
+        assert len({row["prompt"] for row in rows}) == 24
+
+    for field in ("valence", "uncertainty", "agency", "competence"):
+        for value in {-1, 0, 1} if field == "valence" else {0, 1}:
+            assert sum(row[field] == value for row in scenarios) == (
+                64 if field == "valence" else 96
+            )
