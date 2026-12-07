@@ -417,38 +417,100 @@ class ExperimentWorkbench(tk.Tk):
 
     def _page_results(self) -> None:
         card = self._card(
-            self.body, "Последние запуски",
-            "Артефакты хранятся локально в каталоге данных приложения.",
+            self.body, "История экспериментов",
+            "Каждый запуск сохраняется локально. Выбери запись, чтобы посмотреть "
+            "сводку, устройство и созданные файлы.",
         )
         card.pack(fill="both", expand=True)
         listbox = tk.Listbox(
             card, bg="#17131d", fg=TEXT, selectbackground=ROSE_DARK,
-            selectforeground="#1c1420", relief="flat", height=18,
+            selectforeground="#1c1420", relief="flat", height=9,
             font=("Consolas", 9),
         )
-        listbox.pack(fill="both", expand=True, padx=18, pady=12)
+        listbox.pack(fill="x", padx=18, pady=(12, 8))
         runs_root = app_data_dir() / "runs"
         run_paths = sorted(
             (path for path in runs_root.iterdir() if path.is_dir()),
             key=lambda path: path.name,
             reverse=True,
         ) if runs_root.exists() else []
+
+        run_metadata: list[dict[str, object]] = []
         for path in run_paths:
-            metadata = path / "run.json"
-            label = path.name
-            if metadata.exists():
-                try:
-                    data = json.loads(metadata.read_text(encoding="utf-8"))
-                    label += f"  |  {data.get('status', 'unknown')}  |  {data.get('experiment', '')}"
-                except (OSError, json.JSONDecodeError):
-                    pass
-            listbox.insert("end", label)
+            metadata_path = path / "run.json"
+            try:
+                data = json.loads(metadata_path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    data = {}
+            except (OSError, json.JSONDecodeError):
+                data = {}
+            run_metadata.append(data)
+            summary = data.get("summary", {})
+            summary = summary if isinstance(summary, dict) else {}
+            experiment = str(data.get("experiment", "Запуск"))
+            status = str(data.get("status", "неизвестно"))
+            model_type = str(data.get("model_type") or "модель")
+            detail = ""
+            if summary.get("scenario_count") is not None:
+                detail = f" · {summary.get('scenario_count')} сценариев"
+            elif summary.get("forward_pass"):
+                detail = " · forward pass"
+            listbox.insert(
+                "end",
+                f"{experiment}  |  {status}  |  {model_type}{detail}  |  {path.name}",
+            )
+
         if not run_paths:
-            listbox.insert("end", "Пока нет запусков. Первый пилот появится здесь.")
+            listbox.insert("end", "Пока нет запусков. Выполни MOT-EXP0 или MOT-EXP1.")
+
+        details = tk.Text(
+            card, height=10, bg="#1b1621", fg=TEXT, relief="flat",
+            wrap="word", padx=14, pady=10, font=("Consolas", 9),
+        )
+        details.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+
+        def show_selected(_event: object | None = None) -> None:
+            selection = listbox.curselection()
+            if not selection or selection[0] >= len(run_paths):
+                return
+            index = selection[0]
+            directory = run_paths[index]
+            data = run_metadata[index]
+            summary = data.get("summary", {})
+            summary = summary if isinstance(summary, dict) else {}
+            lines = [
+                f"Эксперимент: {data.get('experiment', 'не указан')}",
+                f"Статус: {data.get('status', 'неизвестно')}",
+                f"Запуск: {directory.name}",
+                f"Модель: {data.get('model_type') or 'не указана'}",
+                f"Путь к модели: {data.get('model_path') or 'не указан'}",
+                f"Код завершения: {data.get('exit_code', '—')}",
+                "",
+                "Сводка:",
+            ]
+            if summary:
+                for key, value in summary.items():
+                    lines.append(f"  {key}: {value}")
+            else:
+                lines.append("  Сводка пока отсутствует.")
+            lines.extend(["", "Файлы:"])
+            for name in sorted(item.name for item in directory.iterdir() if item.is_file()):
+                lines.append(f"  {name}")
+            if data.get("error"):
+                lines.extend(["", f"Ошибка: {data['error']}"])
+            details.configure(state="normal")
+            details.delete("1.0", "end")
+            details.insert("1.0", "\\n".join(lines))
+            details.configure(state="disabled")
+
+        listbox.bind("<<ListboxSelect>>", show_selected)
+        if run_paths:
+            listbox.selection_set(0)
+            show_selected()
 
         def open_selected() -> None:
             selection = listbox.curselection()
-            if not selection or not run_paths:
+            if not selection or selection[0] >= len(run_paths):
                 return
             directory = run_paths[selection[0]]
             if os.name == "nt":
