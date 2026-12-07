@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from experiment_workbench.core.engine_manager import EngineManager
 from experiment_workbench.core.event_log import EventLog
 from experiment_workbench.core.model_inspector import ModelInspection, inspect_model_directory
 from experiment_workbench.core.paths import app_data_dir, resource_path
+from experiment_workbench.core.process import hidden_process_options
 from experiment_workbench.core.settings import SettingsStore
 from experiment_workbench.core.system_probe import collect_system_info
 
@@ -49,8 +51,16 @@ class ExperimentWorkbench(tk.Tk):
         self.model_path = tk.StringVar(value=self.settings.get("model_path", ""))
         self.status_var = tk.StringVar(value="Лаборатория готова к работе")
         self.operation_var = tk.StringVar(value="Готово к работе")
+        self.operation_detail_var = tk.StringVar(value="Ожидание")
         self.engine_detail_var = tk.StringVar(value="Статус движка ещё не проверен.")
         self.is_busy = False
+        self.operation_started_at: float | None = None
+        self.operation_progress_started_at: float | None = None
+        self.operation_progress_current: int | None = None
+        self.operation_progress_total: int | None = None
+        self.operation_after_id: str | None = None
+        self.analysis_run_paths: list[Path] = []
+        self.analysis_output_dir: Path | None = None
         self.experiment_states = {
             "MOT-EXP0": ("Ожидает запуска", MUTED),
             "MOT-EXP1": ("Ожидает запуска", MUTED),
@@ -106,6 +116,7 @@ class ExperimentWorkbench(tk.Tk):
             ("overview", "⌂", "Обзор"),
             ("model", "◈", "Модель"),
             ("experiments", "✧", "Эксперименты"),
+            ("analysis", "⌁", "Анализ"),
             ("results", "▤", "Результаты"),
             ("journal", "☷", "Журнал"),
         ]
@@ -165,11 +176,16 @@ class ExperimentWorkbench(tk.Tk):
         )
         self.operation_status_label.pack(side="left", padx=14, pady=9)
         self.operation_progress = ttk.Progressbar(
-            operation_bar, mode="indeterminate", length=150,
+            operation_bar, mode="indeterminate", length=190,
             style="Velvet.Horizontal.TProgressbar",
         )
-        self.operation_progress.pack(side="right", padx=12, pady=8)
+        self.operation_progress.pack(side="right", padx=(8, 14), pady=8)
         self.operation_progress.stop()
+        self.operation_detail_label = tk.Label(
+            operation_bar, textvariable=self.operation_detail_var,
+            bg=PANEL_ALT, fg=MUTED, font=("Segoe UI", 8), anchor="e",
+        )
+        self.operation_detail_label.pack(side="right", padx=8, pady=9)
 
         self.body = tk.Frame(main, bg=BG)
         self.body.pack(fill="both", expand=True, padx=30, pady=(4, 14))
@@ -234,6 +250,7 @@ class ExperimentWorkbench(tk.Tk):
             "overview": ("Обзор", "Тихое место для больших вопросов."),
             "model": ("Модель", "Выбираем модель. Не трогаем её исходные файлы."),
             "experiments": ("Эксперименты", "От первого прохода до причинных вмешательств."),
+            "analysis": ("Анализ активаций", "Изучаем сохранённые hidden states — без повторной загрузки модели."),
             "results": ("Результаты", "Каждый запуск сохраняется отдельно и воспроизводимо."),
             "journal": ("Журнал", "Технические события без лишнего содержимого."),
         }
@@ -890,6 +907,7 @@ class ExperimentWorkbench(tk.Tk):
                     encoding="utf-8",
                     errors="replace",
                     bufsize=1,
+                    **hidden_process_options(),
                 )
                 assert process.stdout is not None
                 for line in process.stdout:
@@ -898,12 +916,7 @@ class ExperimentWorkbench(tk.Tk):
                         continue
                     log_stream.write(clean + "\n")
                     log_stream.flush()
-                    try:
-                        message = json.loads(clean)
-                        display = str(message.get("message", clean))
-                    except json.JSONDecodeError:
-                        display = clean
-                    self._post_log(display)
+                    self._handle_worker_line(clean, experiment)
                 exit_code = process.wait()
             if exit_code != 0:
                 error = "Worker завершился с ошибкой. Подробности находятся в worker.log."
@@ -977,23 +990,126 @@ class ExperimentWorkbench(tk.Tk):
             )
         self.show_page("results")
 
+    @staticmethod
+    def _format_duration(seconds: float) -> str:
+        value = max(0, int(seconds))
+        hours, remainder = divmod(value, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        if hours:
+            return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+        return f"{minutes:02d}:{seconds:02d}"
+
     def _set_busy(
         self, busy: bool, message: str | None = None, success: bool | None = None
     ) -> None:
         self.is_busy = busy
         if busy:
+            self.operation_started_at = time.monotonic()
+            self.operation_progress_started_at = None
+            self.operation_progress_current = None
+            self.operation_progress_total = None
             self.operation_var.set(message or "Выполняется операция…")
+            self.operation_detail_var.set("Прошло 00:00")
             self.operation_status_label.configure(fg=GOLD)
+            self.operation_progress.stop()
+            self.operation_progress.configure(mode="indeterminate", maximum=100, value=0)
             self.operation_progress.start(12)
             self.status_var.set(message or "Выполняется операция…")
+            if self.operation_after_id is not None:
+                self.after_cancel(self.operation_after_id)
+            self._operation_tick()
         else:
+            if self.operation_after_id is not None:
+                try:
+                    self.after_cancel(self.operation_after_id)
+                except tk.TclError:
+                    pass
+                self.operation_after_id = None
             self.operation_progress.stop()
+            self.operation_progress.configure(mode="indeterminate", maximum=100, value=0)
+            self.operation_started_at = None
+            self.operation_progress_started_at = None
+            self.operation_progress_current = None
+            self.operation_progress_total = None
             final_message = message or "Готово к работе"
             self.operation_var.set(final_message)
+            self.operation_detail_var.set("Завершено")
             self.operation_status_label.configure(
                 fg=MINT if success is True else (RED if success is False else MUTED)
             )
             self.status_var.set(final_message)
+
+    def _operation_tick(self) -> None:
+        if not self.is_busy or self.operation_started_at is None:
+            self.operation_after_id = None
+            return
+        now = time.monotonic()
+        elapsed = now - self.operation_started_at
+        parts = [f"Прошло {self._format_duration(elapsed)}"]
+        current = self.operation_progress_current
+        total = self.operation_progress_total
+        if current is not None and total is not None:
+            parts.append(f"{current}/{total}")
+            started = self.operation_progress_started_at
+            if started is not None and current >= 2 and current < total:
+                average = (now - started) / max(1, current - 1)
+                remaining = average * (total - current)
+                parts.append(f"осталось ~{self._format_duration(remaining)}")
+            elif current == 1:
+                parts.append("расчёт времени…")
+        self.operation_detail_var.set(" · ".join(parts))
+        self.operation_after_id = self.after(1000, self._operation_tick)
+
+    def _update_operation_stage(self, message: str, phase: str | None = None) -> None:
+        self.operation_var.set(message)
+        self.status_var.set(message)
+        if phase in {"saving", "completed"}:
+            self.operation_progress.stop()
+            self.operation_progress.configure(mode="indeterminate", value=0)
+            self.operation_progress.start(12)
+
+    def _update_worker_progress(
+        self, current: int, total: int, message: str
+    ) -> None:
+        if total <= 0:
+            return
+        if self.operation_progress_started_at is None:
+            self.operation_progress_started_at = time.monotonic()
+        self.operation_progress_current = max(0, min(current, total))
+        self.operation_progress_total = total
+        self.operation_var.set(message)
+        self.status_var.set(message)
+        self.operation_progress.stop()
+        self.operation_progress.configure(
+            mode="determinate", maximum=total, value=self.operation_progress_current
+        )
+
+    def _handle_worker_line(self, line: str, operation: str) -> None:
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            self._post_log(line)
+            return
+        if not isinstance(payload, dict):
+            self._post_log(line)
+            return
+        message = str(payload.get("message", line))
+        self._post_log(message)
+        phase = payload.get("phase")
+        self._post_ui(
+            self._update_operation_stage,
+            f"{operation}: {message}",
+            str(phase) if phase is not None else None,
+        )
+        current = payload.get("progress")
+        total = payload.get("total")
+        if isinstance(current, int) and isinstance(total, int) and total > 0:
+            self._post_ui(
+                self._update_worker_progress,
+                current,
+                total,
+                f"{operation}: {message}",
+            )
 
     def _append_log(self, line: str) -> None:
         self.log_lines.append(line)
