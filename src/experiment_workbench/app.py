@@ -800,7 +800,7 @@ class ExperimentWorkbench(tk.Tk):
             self.analysis_status_var.set("Не удалось выполнить анализ.")
             messagebox.showerror(
                 "Ошибка анализа",
-                (error or "Неизвестная ошибка.") + f"\\n\\nРабочая папка:\\n{output}",
+                (error or "Неизвестная ошибка.") + f"\n\nРабочая папка:\n{output}",
             )
 
     def _render_analysis_result(self, directory: Path) -> None:
