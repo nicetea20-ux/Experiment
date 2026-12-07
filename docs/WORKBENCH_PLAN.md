@@ -346,6 +346,7 @@ Tkinter выбран для первой версии как прагматич�
 - Сохранён прежний `scenarios/factorial_v2.json`: 144 сценария, 6 групп по 24 комбинации. Он остаётся доступен для воспроизводимости прежних запусков.
 - Добавлен основной `scenarios/benchmark_v2.json` (dataset_version: `balanced_factorial_v2`): 192 сценария, 8 предметных областей по 24 комбинации; внутри каждой области полностью перебраны valence (-1/0/+1), uncertainty (0/1), agency (0/1), competence (0/1).
 - MOT-EXP1 получил выпадающий выбор между расширенным набором v2 (по умолчанию), прежним factorial_v2 и быстрым pilot_v1. Старые run-каталоги и исходные массивы не изменяются.
+- В приложении и worker добавлена фиксация выбранного сценарного набора, число ожидаемых сценариев, SHA-256 исходного JSON и SHA-256 каждого prompt в manifest.
 - Сборщик сохраняет dataset SHA-256, prompt SHA-256, group/domain, version набора и метки сценария.
 - Grouped ridge Linear Probes используют leave-one-group-out. Отчёт включает macro F1, F1 каждого класса, confusion matrix, метрики каждого held-out домена и описательный bootstrap-интервал balanced accuracy.
 - Восьми доменов достаточно для более содержательной проверки переноса между синтетическими контекстами, но они не заменяют независимые человеческие перефразирования и внешние задачи.
@@ -361,7 +362,7 @@ Tkinter выбран для первой версии как прагматич�
 - Для воспроизводимости сохраняются SHA-256 исходного scenario JSON и каждого prompt в отдельном manifest.
 - Результаты записываются отдельно в %LOCALAPPDATA%/ExperimentWorkbench/analyses/<analysis_id>/ (analysis_summary.json, layer_metrics.csv, report.md, analysis-worker.log). Исходные папки MOT-EXP1 и веса модели read-only.
 - Маленькая пилотная выборка не используется для научных выводов: в отчёте явно указано, что необходимы расширенная сбалансированная выборка и независимые перефразирования.
-- Проверки последнего коммита: Linux Research CI — 18 tests passed; Windows runner — 18 tests passed, включая проверку CREATE_NO_WINDOW/SW_HIDE, PyInstaller build и smoke-test EXE.
+- Проверки актуального кода: Linux Research CI — 21 test passed; Windows runner — 21 test passed, PyInstaller build и smoke-test EXE успешны. ZIP опубликован напрямую в rolling pre-release; Actions Artifacts для запуска отсутствуют.
 - Windows ZIP опубликован в rolling pre-release напрямую; Actions Artifacts для запуска отсутствуют.
 - Фактический анализ пользовательских активаций ещё не запускался из этой сессии: локальные файлы остаются на пользовательском ПК и будут прочитаны приложением после выбора MOT-EXP1 в разделе «Анализ».
 
