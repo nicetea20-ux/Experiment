@@ -48,7 +48,9 @@ class ExperimentWorkbench(tk.Tk):
         self.engine = EngineManager()
         self.model_path = tk.StringVar(value=self.settings.get("model_path", ""))
         self.status_var = tk.StringVar(value="Лаборатория готова к работе")
-        self.progress_var = tk.DoubleVar(value=0)
+        self.operation_var = tk.StringVar(value="Готово к работе")
+        self.engine_detail_var = tk.StringVar(value="Статус движка ещё не проверен.")
+        self.is_busy = False
         self.log_lines: list[str] = []
         self.last_inspection: ModelInspection | None = None
         self.page = "overview"
@@ -148,6 +150,22 @@ class ExperimentWorkbench(tk.Tk):
             fg=MUTED, font=("Segoe UI", 10),
         )
         self.page_subtitle.pack(anchor="w", pady=(4, 0))
+
+        operation_bar = tk.Frame(
+            main, bg=PANEL_ALT, highlightthickness=1, highlightbackground="#49364c"
+        )
+        operation_bar.pack(fill="x", padx=30, pady=(0, 10))
+        self.operation_status_label = tk.Label(
+            operation_bar, textvariable=self.operation_var, bg=PANEL_ALT,
+            fg=MINT, font=("Segoe UI Semibold", 9), anchor="w",
+        )
+        self.operation_status_label.pack(side="left", padx=14, pady=9)
+        self.operation_progress = ttk.Progressbar(
+            operation_bar, mode="indeterminate", length=150,
+            style="Velvet.Horizontal.TProgressbar",
+        )
+        self.operation_progress.pack(side="right", padx=12, pady=8)
+        self.operation_progress.stop()
 
         self.body = tk.Frame(main, bg=BG)
         self.body.pack(fill="both", expand=True, padx=30, pady=(4, 14))
@@ -294,15 +312,12 @@ class ExperimentWorkbench(tk.Tk):
             engine_actions, "Подготовить ML Engine", self.install_engine, primary=True
         ).pack(side="left")
         self._button(
-            engine_actions, "Проверить готовность", self.refresh_status
+            engine_actions, "Проверить готовность", self.check_engine_readiness
         ).pack(side="left", padx=(8, 0))
-        self.progress = ttk.Progressbar(
-            engine_card, variable=self.progress_var, maximum=100,
-            style="Velvet.Horizontal.TProgressbar",
-        )
-        self.progress.pack(fill="x", padx=18, pady=(0, 8))
-        self.progress.configure(mode="indeterminate")
-        self.progress.stop()
+        tk.Label(
+            engine_card, textvariable=self.engine_detail_var, bg=PANEL,
+            fg=MUTED, justify="left", wraplength=760, font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=18, pady=(0, 14))
 
         note = tk.Label(
             self.body,
@@ -346,38 +361,52 @@ class ExperimentWorkbench(tk.Tk):
     def _page_experiments(self) -> None:
         intro = self._card(
             self.body, "План экспериментов",
-            "Действия становятся доступны по мере прохождения проверок предыдущих этапов.",
+            "Каждая кнопка запускает отдельную проверку. Состояние и результат "
+            "появятся здесь и в разделе «Результаты».",
         )
         intro.pack(fill="x", pady=(0, 12))
         steps = [
-            ("MOT-EXP0", "Проверка модели", "Проверка файлов, токенизатора и доступности ML Engine.", True),
-            ("MOT-EXP1", "Пилотный сбор активаций", "Контрастные сценарии, hidden states и метаданные.", True),
-            ("MOT-EXP2", "Причинные тесты", "Activation Patching, Ablation и Steering.", False),
-            ("MOT-EXP3", "Мотивационная среда", "Состояния, действия и проверяемые последствия.", False),
+            (
+                "MOT-EXP0", "Проверка модели",
+                "Загружает токенизатор и Qwen3, затем выполняет контрольный forward pass.",
+                "Проверить модель", self.run_model_check, True,
+            ),
+            (
+                "MOT-EXP1", "Пилотный сбор активаций",
+                "Обрабатывает синтетические сценарии и сохраняет hidden states каждого слоя.",
+                "Запустить пилотный сбор", self.run_pilot, True,
+            ),
+            (
+                "MOT-EXP2", "Причинные тесты",
+                "Activation Patching, Ablation и Steering.",
+                "Будет добавлено позже", None, False,
+            ),
+            (
+                "MOT-EXP3", "Мотивационная среда",
+                "Состояния, действия и проверяемые последствия.",
+                "Будет добавлено позже", None, False,
+            ),
         ]
-        for code, title, description, available in steps:
+        self.experiment_status_labels: dict[str, tk.Label] = {}
+        for code, title, description, button_text, action, available in steps:
             card = self._card(self.body, f"{code}  ·  {title}", description)
             card.pack(fill="x", pady=5)
             row = tk.Frame(card, bg=PANEL)
             row.pack(fill="x", padx=18, pady=(0, 14))
-            if code == "MOT-EXP1":
-                button = self._button(
-                    row, "Запустить пилотный сбор", self.run_pilot, primary=True, compact=True
-                )
-            elif code == "MOT-EXP0":
-                button = self._button(
-                    row, "Проверить модель", self.inspect_model, primary=True, compact=True
-                )
-            else:
-                button = self._button(
-                    row, "Будет добавлено позже", lambda: None, compact=True
-                )
+            button = self._button(
+                row, button_text, action or (lambda: None),
+                primary=available, compact=True,
+            )
             if not available:
                 button.configure(state="disabled")
             button.pack(side="left")
-            state_text = "Доступно в первой версии" if available else "Запланировано"
-            tk.Label(row, text=state_text, bg=PANEL, fg=MINT if available else MUTED,
-                     font=("Segoe UI", 8)).pack(side="left", padx=12)
+            state_label = tk.Label(
+                row, text="Ожидает запуска", bg=PANEL, fg=MUTED,
+                font=("Segoe UI", 8),
+            )
+            state_label.pack(side="left", padx=12)
+            self.experiment_status_labels[code] = state_label
+
 
     def _page_results(self) -> None:
         card = self._card(
