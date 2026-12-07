@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 from experiment_workbench.core.paths import resource_path
 

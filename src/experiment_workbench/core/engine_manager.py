@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import json
 import os
 import subprocess
 import urllib.error
 import urllib.request
 import zipfile
-from pathlib import Path
-from typing import Callable
 
 from experiment_workbench.core.paths import app_data_dir
 

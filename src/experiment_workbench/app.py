@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
@@ -595,7 +595,7 @@ class ExperimentWorkbench(tk.Tk):
         threading.Thread(target=self._run_pilot_worker, args=(inspection,), daemon=True).start()
 
     def _run_pilot_worker(self, inspection: ModelInspection) -> None:
-        run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         output = app_data_dir() / "runs" / run_id
         output.mkdir(parents=True, exist_ok=True)
         python = self.engine.python_path

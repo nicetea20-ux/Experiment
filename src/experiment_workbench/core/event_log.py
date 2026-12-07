@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -19,7 +20,7 @@ class EventLog:
 
     def write(self, event: str, details: dict[str, Any] | None = None) -> None:
         record = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "event": event,
             "details": details or {},
         }
