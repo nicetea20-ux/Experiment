@@ -701,13 +701,17 @@ class ExperimentWorkbench(tk.Tk):
 
 def _smoke_test() -> int:
     info = collect_system_info()
-    print(json.dumps({
+    report = json.dumps({
         "application": "Experiment Workbench",
         "version": __version__,
         "platform": info.operating_system,
         "architecture": info.architecture,
         "gpu_count": len(info.gpus),
-    }, ensure_ascii=False))
+    }, ensure_ascii=False)
+    # PyInstaller --windowed intentionally provides no console streams.
+    output = getattr(sys, "stdout", None)
+    if output is not None:
+        print(report, file=output)
     return 0
 
 
