@@ -51,6 +51,10 @@ class ExperimentWorkbench(tk.Tk):
         self.operation_var = tk.StringVar(value="Готово к работе")
         self.engine_detail_var = tk.StringVar(value="Статус движка ещё не проверен.")
         self.is_busy = False
+        self.experiment_states = {
+            "MOT-EXP0": ("Ожидает запуска", MUTED),
+            "MOT-EXP1": ("Ожидает запуска", MUTED),
+        }
         self.log_lines: list[str] = []
         self.last_inspection: ModelInspection | None = None
         self.page = "overview"
@@ -400,8 +404,11 @@ class ExperimentWorkbench(tk.Tk):
             if not available:
                 button.configure(state="disabled")
             button.pack(side="left")
+            state_text, state_color = self.experiment_states.get(
+                code, ("Ожидает запуска", MUTED)
+            )
             state_label = tk.Label(
-                row, text="Ожидает запуска", bg=PANEL, fg=MUTED,
+                row, text=state_text, bg=PANEL, fg=state_color,
                 font=("Segoe UI", 8),
             )
             state_label.pack(side="left", padx=12)
@@ -546,9 +553,10 @@ class ExperimentWorkbench(tk.Tk):
             messagebox.showwarning("Проверка модели", report_text)
 
     def install_engine(self) -> None:
+        if self.is_busy:
+            return
         if self.engine.is_ready():
-            messagebox.showinfo("ML Engine", "Исследовательский движок уже готов.")
-            self.refresh_status()
+            self.check_engine_readiness()
             return
         confirmed = messagebox.askyesno(
             "Подготовка ML Engine",
@@ -557,10 +565,10 @@ class ExperimentWorkbench(tk.Tk):
             "Системный Python и папка модели не изменяются. Продолжить?",
         )
         if not confirmed:
+            self._set_busy(False, "Подготовка ML Engine отменена.")
             return
-        self.progress_var.set(0)
-        self.status_var.set("Подготавливаю ML Engine…")
-        self._set_busy(True)
+        self.events.write("engine_setup_started")
+        self._set_busy(True, "Подготавливаю ML Engine. Это может занять несколько минут…")
         threading.Thread(target=self._install_engine_worker, daemon=True).start()
 
     def _install_engine_worker(self) -> None:
@@ -571,17 +579,18 @@ class ExperimentWorkbench(tk.Tk):
             self._post_ui(self._finish_engine, str(exc))
 
     def _finish_engine(self, error: str | None) -> None:
-        self._set_busy(False)
         if error:
             self.status_var.set("Не удалось подготовить ML Engine.")
             self.events.write("engine_setup_failed", {"error": error[:1000]})
             self._append_log(f"ОШИБКА: {error}")
+            self._set_busy(False, "Подготовка ML Engine завершилась ошибкой.", success=False)
             messagebox.showerror("Ошибка подготовки ML Engine", error)
+            self.refresh_status()
         else:
-            self.status_var.set("ML Engine успешно подготовлен.")
             self.events.write("engine_setup_completed")
-            messagebox.showinfo("ML Engine", "Исследовательский движок готов.")
-        self.refresh_status()
+            self._set_busy(False, "ML Engine установлен. Выполняю контрольную проверку…", success=True)
+            self.refresh_status()
+            self.check_engine_readiness()
 
     def refresh_status(self) -> None:
         ready = self.engine.is_ready()
@@ -589,131 +598,340 @@ class ExperimentWorkbench(tk.Tk):
             text="ML Engine: готов" if ready else "ML Engine: не подготовлен",
             fg=MINT if ready else GOLD,
         )
-        if self.page == "overview" and hasattr(self, "engine_badge"):
-            self.status_var.set(
-                "Лаборатория готова. ML Engine установлен."
-                if ready else "Лаборатория готова. Подготовь ML Engine для запуска модели."
+        if ready:
+            self.engine_detail_var.set(
+                "Изолированное окружение обнаружено. Нажми «Проверить готовность», "
+                "чтобы проверить импорты библиотек и CUDA."
+            )
+        else:
+            self.engine_detail_var.set(
+                "ML Engine ещё не подготовлен. Нажми «Подготовить ML Engine»."
             )
 
-    def run_pilot(self) -> None:
-        inspection = self.last_inspection
-        if not inspection or not inspection.valid or inspection.path != self.model_path.get().strip():
-            inspection = inspect_model_directory(self.model_path.get().strip())
-            self.last_inspection = inspection
+    def check_engine_readiness(self) -> None:
+        if self.is_busy:
+            return
+        self.events.write("engine_diagnostic_started")
+        self._set_busy(True, "Проверяю PyTorch, Transformers и доступность CUDA…")
+        threading.Thread(target=self._engine_diagnostic_worker, daemon=True).start()
+
+    def _engine_diagnostic_worker(self) -> None:
+        try:
+            report = self.engine.diagnose()
+        except Exception as exc:
+            report = {
+                "ready": False,
+                "cuda_available": False,
+                "message": f"Ошибка диагностики ML Engine: {exc}",
+            }
+        self._post_ui(self._finish_engine_diagnostic, report)
+
+    def _finish_engine_diagnostic(self, report: dict[str, object]) -> None:
+        ready = bool(report.get("ready"))
+        cuda = bool(report.get("cuda_available"))
+        self.engine_badge.configure(
+            text="ML Engine: готов" if ready else "ML Engine: ошибка",
+            fg=MINT if ready and cuda else (GOLD if ready else RED),
+        )
+        details = []
+        for key, label in (
+            ("torch", "PyTorch"),
+            ("transformers", "Transformers"),
+            ("accelerate", "Accelerate"),
+            ("cuda_version", "CUDA"),
+            ("gpu", "GPU"),
+        ):
+            value = report.get(key)
+            if value:
+                details.append(f"{label}: {value}")
+        if ready:
+            details.append("CUDA доступна" if cuda else "CUDA недоступна — CPU режим")
+        message = str(report.get("message", "Проверка завершена."))
+        self.engine_detail_var.set(" · ".join(details) if details else message)
+        self.events.write(
+            "engine_diagnostic_completed" if ready else "engine_diagnostic_failed",
+            {
+                "ready": ready,
+                "cuda_available": cuda,
+                "torch": report.get("torch"),
+                "transformers": report.get("transformers"),
+                "gpu": report.get("gpu"),
+                "message": message[:1000],
+            },
+        )
+        self._set_busy(False, message, success=ready)
+        if ready:
+            messagebox.showinfo("Проверка ML Engine", message)
+        else:
+            messagebox.showerror("Проверка ML Engine", message)
+
+    def _set_experiment_state(self, code: str, message: str, color: str) -> None:
+        if not hasattr(self, "experiment_states"):
+            self.experiment_states = {}
+        self.experiment_states[code] = (message, color)
+        labels = getattr(self, "experiment_status_labels", {})
+        label = labels.get(code)
+        if label is not None:
+            try:
+                if label.winfo_exists():
+                    label.configure(text=message, fg=color)
+            except tk.TclError:
+                pass
+
+    def _get_model_for_experiment(self, code: str) -> ModelInspection | None:
+        path = self.model_path.get().strip()
+        if not path:
+            self._set_experiment_state(code, "Нужна модель", GOLD)
+            self.status_var.set(f"{code}: сначала выбери папку модели.")
+            messagebox.showinfo("Модель не выбрана", "Сначала укажи папку локальной модели.")
+            return None
+
+        inspection = inspect_model_directory(path)
+        self.last_inspection = inspection
+        self.events.write(
+            "model_inspected",
+            {
+                "valid": inspection.valid,
+                "model_type": inspection.model_type,
+                "num_hidden_layers": inspection.num_hidden_layers,
+                "weight_file_count": len(inspection.weight_files),
+            },
+        )
         if not inspection.valid:
-            messagebox.showwarning(
-                "Модель не прошла проверку",
-                "\n".join(inspection.errors) or "Не удалось проверить модель.",
-            )
+            details = "\\n".join(inspection.errors) or "Каталог модели не прошёл проверку."
+            self._set_experiment_state(code, "Ошибка модели", RED)
+            self.status_var.set(f"{code}: каталог модели не прошёл проверку.")
+            messagebox.showerror("Проверка модели", details)
+            return None
+        return inspection
+
+    def run_model_check(self) -> None:
+        if self.is_busy:
+            return
+        inspection = self._get_model_for_experiment("MOT-EXP0")
+        if inspection is None:
             return
         if not self.engine.is_ready():
-            messagebox.showinfo(
+            self._set_experiment_state("MOT-EXP0", "Сначала ML Engine", GOLD)
+            messagebox.showwarning(
+                "Нужен ML Engine",
+                "Сначала подготовь ML Engine на вкладке «Обзор».",
+            )
+            return
+        confirmed = messagebox.askyesno(
+            "MOT-EXP0 · проверка модели",
+            "Приложение загрузит токенизатор и Qwen3, затем выполнит контрольный "
+            "forward pass с hidden states. Веса модели не изменяются. Продолжить?",
+        )
+        if not confirmed:
+            self._set_experiment_state("MOT-EXP0", "Отменено", MUTED)
+            self.status_var.set("MOT-EXP0 отменён.")
+            return
+        self._set_experiment_state("MOT-EXP0", "Выполняется…", GOLD)
+        self._set_busy(True, "MOT-EXP0: загружаю модель и проверяю forward pass…")
+        self.events.write(
+            "experiment_started",
+            {"experiment": "MOT-EXP0", "model_type": inspection.model_type},
+        )
+        threading.Thread(
+            target=self._run_experiment_worker,
+            args=("MOT-EXP0", inspection, "worker/validate_model.py", []),
+            daemon=True,
+        ).start()
+
+    def run_pilot(self) -> None:
+        if self.is_busy:
+            return
+        inspection = self._get_model_for_experiment("MOT-EXP1")
+        if inspection is None:
+            return
+        if not self.engine.is_ready():
+            self._set_experiment_state("MOT-EXP1", "Сначала ML Engine", GOLD)
+            messagebox.showwarning(
                 "Нужен ML Engine",
                 "Сначала подготовь ML Engine на вкладке «Обзор».",
             )
             return
         confirmed = messagebox.askyesno(
             "MOT-EXP1 · пилот",
-            "Будет выполнен первый локальный forward pass по небольшому набору "
-            "синтетических сценариев. Весовые файлы модели не изменяются. Запустить?",
+            "Будет выполнен первый локальный сбор hidden states по синтетическим сценариям. "
+            "Результаты сохранятся отдельно, веса модели не изменяются. Запустить?",
         )
         if not confirmed:
+            self._set_experiment_state("MOT-EXP1", "Отменено", MUTED)
+            self.status_var.set("MOT-EXP1 отменён.")
             return
-        self._set_busy(True)
-        self.status_var.set("Запускаю пилотный сбор активаций…")
-        threading.Thread(target=self._run_pilot_worker, args=(inspection,), daemon=True).start()
+        scenarios = resource_path("scenarios/pilot_v1.json")
+        self._set_experiment_state("MOT-EXP1", "Выполняется…", GOLD)
+        self._set_busy(True, "MOT-EXP1: загружаю модель и собираю активации…")
+        self.events.write(
+            "experiment_started",
+            {"experiment": "MOT-EXP1", "model_type": inspection.model_type},
+        )
+        threading.Thread(
+            target=self._run_experiment_worker,
+            args=(
+                "MOT-EXP1",
+                inspection,
+                "worker/capture_activations.py",
+                ["--scenarios", str(scenarios)],
+            ),
+            daemon=True,
+        ).start()
 
-    def _run_pilot_worker(self, inspection: ModelInspection) -> None:
-        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    def _run_experiment_worker(
+        self,
+        experiment: str,
+        inspection: ModelInspection,
+        worker_relative_path: str,
+        extra_arguments: list[str],
+    ) -> None:
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         output = app_data_dir() / "runs" / run_id
         output.mkdir(parents=True, exist_ok=True)
-        python = self.engine.python_path
-        worker = resource_path("worker/capture_activations.py")
-        scenarios = resource_path("scenarios/pilot_v1.json")
-        command = [
-            str(python), str(worker),
-            "--model", inspection.path,
-            "--scenarios", str(scenarios),
-            "--output", str(output),
-        ]
+        worker = resource_path(worker_relative_path)
         run_metadata = {
             "run_id": run_id,
-            "experiment": "MOT-EXP1",
+            "experiment": experiment,
             "started_at": datetime.now(UTC).isoformat(),
             "model_path": inspection.path,
             "model_type": inspection.model_type,
             "status": "running",
+            "worker": worker_relative_path,
         }
-        (output / "run.json").write_text(
+        run_file = output / "run.json"
+        log_file = output / "worker.log"
+        run_file.write_text(
             json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        exit_code = 1
+        error: str | None = None
         try:
-            self._post_log("Запуск worker MOT-EXP1…")
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-            )
-            assert process.stdout is not None
-            for line in process.stdout:
-                clean = line.rstrip()
-                if not clean:
-                    continue
-                try:
-                    message = json.loads(clean)
-                    self._post_log(str(message.get("message", clean)))
-                except json.JSONDecodeError:
-                    self._post_log(clean)
-            code = process.wait()
-            run_metadata["status"] = "completed" if code == 0 else "failed"
-            run_metadata["finished_at"] = datetime.now(UTC).isoformat()
-            run_metadata["exit_code"] = code
-            if code != 0:
-                run_metadata["error"] = "Worker завершился с ошибкой. Подробности — в журнале."
-            summary_path = output / "summary.json"
-            if summary_path.exists():
-                run_metadata["summary"] = json.loads(summary_path.read_text(encoding="utf-8"))
-            (output / "run.json").write_text(
-                json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            self._post_ui(self._finish_pilot, code == 0, str(output))
+            if not worker.is_file():
+                raise FileNotFoundError(f"Файл экспериментального worker не найден: {worker}")
+            command = [
+                str(self.engine.python_path),
+                str(worker),
+                "--model",
+                inspection.path,
+                "--output",
+                str(output),
+                *extra_arguments,
+            ]
+            self._post_log(f"Запуск worker {experiment}: {worker.name}")
+            with log_file.open("w", encoding="utf-8") as log_stream:
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                )
+                assert process.stdout is not None
+                for line in process.stdout:
+                    clean = line.rstrip()
+                    if not clean:
+                        continue
+                    log_stream.write(clean + "\\n")
+                    log_stream.flush()
+                    try:
+                        message = json.loads(clean)
+                        display = str(message.get("message", clean))
+                    except json.JSONDecodeError:
+                        display = clean
+                    self._post_log(display)
+                exit_code = process.wait()
+            if exit_code != 0:
+                error = "Worker завершился с ошибкой. Подробности находятся в worker.log."
         except Exception as exc:
-            run_metadata["status"] = "failed"
-            run_metadata["error"] = str(exc)
-            run_metadata["finished_at"] = datetime.now(UTC).isoformat()
-            (output / "run.json").write_text(
-                json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            self._post_ui(self._finish_pilot, False, str(output), str(exc))
+            error = f"{type(exc).__name__}: {exc}"
+            self._post_log(f"ОШИБКА {experiment}: {error}")
 
-    def _finish_pilot(
-        self, success: bool, output: str, error: str | None = None
+        run_metadata["status"] = "completed" if exit_code == 0 else "failed"
+        run_metadata["finished_at"] = datetime.now(UTC).isoformat()
+        run_metadata["exit_code"] = exit_code
+        if error:
+            run_metadata["error"] = error
+        summary_path = output / "summary.json"
+        if summary_path.is_file():
+            try:
+                run_metadata["summary"] = json.loads(
+                    summary_path.read_text(encoding="utf-8")
+                )
+            except (OSError, json.JSONDecodeError) as exc:
+                run_metadata["summary_error"] = str(exc)
+        run_file.write_text(
+            json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self.events.write(
+            "experiment_completed" if exit_code == 0 else "experiment_failed",
+            {
+                "experiment": experiment,
+                "run_id": run_id,
+                "exit_code": exit_code,
+                "output_directory": str(output),
+                "error": error[:1000] if error else None,
+            },
+        )
+        self._post_ui(
+            self._finish_experiment,
+            experiment,
+            exit_code == 0,
+            str(output),
+            error,
+        )
+
+    def _finish_experiment(
+        self,
+        experiment: str,
+        success: bool,
+        output: str,
+        error: str | None = None,
     ) -> None:
-        self._set_busy(False)
         if success:
-            self.status_var.set("MOT-EXP1 завершён. Результаты сохранены локально.")
-            self.events.write("pilot_completed", {"output_directory": output})
-            messagebox.showinfo("Пилот завершён", f"Результаты сохранены:\n{output}")
+            self._set_experiment_state(experiment, "Успешно", MINT)
+            self._set_busy(
+                False,
+                f"{experiment} завершён. Результаты сохранены.",
+                success=True,
+            )
+            messagebox.showinfo(
+                f"{experiment} завершён",
+                f"Эксперимент успешно выполнен.\\n\\nРезультаты:\\n{output}",
+            )
         else:
-            self.status_var.set("Пилот завершился с ошибкой.")
-            self.events.write("pilot_failed", {"output_directory": output, "error": error or ""})
+            self._set_experiment_state(experiment, "Ошибка", RED)
+            self._set_busy(
+                False,
+                f"{experiment} завершился с ошибкой.",
+                success=False,
+            )
             messagebox.showerror(
-                "Ошибка пилота",
-                (error or "Worker завершился с ошибкой.") + f"\n\nРезультаты и журнал:\n{output}",
+                f"Ошибка {experiment}",
+                (error or "Worker завершился с ошибкой.")
+                + f"\\n\\nПодробный журнал и результаты:\\n{output}",
             )
         self.show_page("results")
 
-    def _set_busy(self, busy: bool) -> None:
-        if hasattr(self, "progress"):
-            if busy:
-                self.progress.start(12)
-            else:
-                self.progress.stop()
-        self.status_var.set("Выполняется операция…" if busy else self.status_var.get())
+    def _set_busy(
+        self, busy: bool, message: str | None = None, success: bool | None = None
+    ) -> None:
+        self.is_busy = busy
+        if busy:
+            self.operation_var.set(message or "Выполняется операция…")
+            self.operation_status_label.configure(fg=GOLD)
+            self.operation_progress.start(12)
+            self.status_var.set(message or "Выполняется операция…")
+        else:
+            self.operation_progress.stop()
+            final_message = message or "Готово к работе"
+            self.operation_var.set(final_message)
+            self.operation_status_label.configure(
+                fg=MINT if success is True else (RED if success is False else MUTED)
+            )
+            self.status_var.set(final_message)
 
     def _append_log(self, line: str) -> None:
         self.log_lines.append(line)
