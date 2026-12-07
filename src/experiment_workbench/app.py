@@ -4,12 +4,11 @@ import argparse
 import json
 import os
 import subprocess
-import sys
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from datetime import UTC, datetime
 from tkinter import filedialog, messagebox, ttk
-from typing import Callable
 
 from experiment_workbench import __version__
 from experiment_workbench.core.engine_manager import EngineManager
@@ -350,7 +349,7 @@ class ExperimentWorkbench(tk.Tk):
         )
         intro.pack(fill="x", pady=(0, 12))
         steps = [
-            ("MOT-EXP0", "Проверка модели", "Загрузка модели и контрольный forward pass.", True),
+            ("MOT-EXP0", "Проверка модели", "Проверка файлов, токенизатора и доступности ML Engine.", True),
             ("MOT-EXP1", "Пилотный сбор активаций", "Контрастные сценарии, hidden states и метаданные.", True),
             ("MOT-EXP2", "Причинные тесты", "Activation Patching, Ablation и Steering.", False),
             ("MOT-EXP3", "Мотивационная среда", "Состояния, действия и проверяемые последствия.", False),
@@ -610,7 +609,7 @@ class ExperimentWorkbench(tk.Tk):
         run_metadata = {
             "run_id": run_id,
             "experiment": "MOT-EXP1",
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": datetime.now(UTC).isoformat(),
             "model_path": inspection.path,
             "model_type": inspection.model_type,
             "status": "running",

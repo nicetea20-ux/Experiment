@@ -1,6 +1,6 @@
 # Формат экспериментального запуска
 
-Каждый запуск хранится отдельно в каталоге `artifacts/runs/<run_id>/`.
+Каждый запуск хранится отдельно в каталоге `%LOCALAPPDATA%/ExperimentWorkbench/runs/<run_id>/` на Windows.
 
 ## Файлы
 

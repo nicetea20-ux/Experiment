@@ -8,7 +8,7 @@
 
 ## Статус
 
-<badge>Desktop MVP in development</badge>
+**Статус:** Desktop MVP в разработке
 
 Подробный источник истины по архитектуре, этапам и критериям приёмки: **[docs/WORKBENCH_PLAN.md](docs/WORKBENCH_PLAN.md)**.
 

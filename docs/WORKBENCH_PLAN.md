@@ -257,7 +257,7 @@ Tkinter выбран для первой версии как прагматич�
 
 Каждый эксперимент сохраняется как отдельный каталог:
 
-`artifacts/runs/<run_id>/`
+`%LOCALAPPDATA%/ExperimentWorkbench/runs/<run_id>/` на Windows (через `app_data_dir()/runs/<run_id>/`).
 
 Минимальный набор:
 
