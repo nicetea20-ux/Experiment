@@ -59,6 +59,13 @@ def test_counterfactual_analysis_finds_expected_matched_pairs_and_directions():
         assert row["within_domain_pair_alignment"] > 0.999
         assert row["domain_sign_flip_p"] is not None
         assert row["domain_sign_flip_q_bh"] is not None
+        pairs_per_group = 8 if row["target"] == "valence" else 12
+        assert all(len(group["matched_pairs"]) == pairs_per_group for group in row["group_metrics"])
+        assert all(
+            pair["low_scenario_id"] != pair["high_scenario_id"]
+            for group in row["group_metrics"]
+            for pair in group["matched_pairs"]
+        )
 
 
 def test_counterfactual_analysis_is_independent_of_manifest_order():
