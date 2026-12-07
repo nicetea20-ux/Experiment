@@ -1,5 +1,3 @@
-import pytest
-
 from experiment_workbench.core.engine_manager import EngineManager
 
 
