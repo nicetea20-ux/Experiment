@@ -282,6 +282,15 @@ def analyze_counterfactual_activations(
                             "group_id": group_id,
                             "domain": group_pairs[0]["domain"],
                             "pair_count": len(group_pairs),
+                            "matched_pairs": [
+                                {
+                                    "low_scenario_id": manifest[pair["low_index"]].get("scenario_id"),
+                                    "high_scenario_id": manifest[pair["high_index"]].get("scenario_id"),
+                                    "low_prompt_sha256": manifest[pair["low_index"]].get("prompt_sha256"),
+                                    "high_prompt_sha256": manifest[pair["high_index"]].get("prompt_sha256"),
+                                }
+                                for pair in group_pairs
+                            ],
                             "mean_delta_norm": float(np.linalg.norm(mean_delta)),
                             "mean_pair_delta_norm": float(np.mean(norms)),
                             "within_pair_alignment": float(np.mean(alignments)) if alignments else None,
