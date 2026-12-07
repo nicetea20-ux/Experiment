@@ -38,17 +38,68 @@ def _balanced_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.mean(recalls)) if recalls else 0.0
 
 
+
+
+def _macro_f1(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    labels: np.ndarray | None = None,
+) -> tuple[float, dict[str, float]]:
+    classes = np.unique(y_true) if labels is None else labels
+    per_class: dict[str, float] = {}
+    for label in classes:
+        true_positive = int(np.sum((y_true == label) & (y_pred == label)))
+        false_positive = int(np.sum((y_true != label) & (y_pred == label)))
+        false_negative = int(np.sum((y_true == label) & (y_pred != label)))
+        denominator = 2 * true_positive + false_positive + false_negative
+        per_class[_label_key(label)] = (
+            float(2 * true_positive / denominator) if denominator else 0.0
+        )
+    return (float(np.mean(list(per_class.values()))) if per_class else 0.0), per_class
+
+
+def _confusion_matrix(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    labels: np.ndarray,
+) -> list[list[int]]:
+    return [
+        [
+            int(np.sum((y_true == actual) & (y_pred == predicted)))
+            for predicted in labels
+        ]
+        for actual in labels
+    ]
+
+
+def _bootstrap_group_interval(
+    scores: list[float],
+    seed: int = 20261207,
+    iterations: int = 2000,
+) -> tuple[float, float]:
+    if not scores:
+        return 0.0, 0.0
+    values = np.asarray(scores, dtype=np.float64)
+    if len(values) == 1:
+        return float(values[0]), float(values[0])
+    rng = np.random.default_rng(seed)
+    samples = rng.choice(values, size=(iterations, len(values)), replace=True)
+    means = samples.mean(axis=1)
+    lower, upper = np.quantile(means, [0.025, 0.975])
+    return float(lower), float(upper)
+
+
 def _grouped_ridge_predictions(
     features: np.ndarray,
     labels: np.ndarray,
     groups: np.ndarray,
     alpha: float,
-) -> tuple[np.ndarray, int]:
+) -> tuple[np.ndarray, list[dict[str, Any]]]:
     """Leave-one-group-out, class-balanced ridge classifier using a dual solve."""
     predictions = np.empty_like(labels)
     unique_groups = np.unique(groups)
     n_samples = len(labels)
-    completed_folds = 0
+    fold_records: list[dict[str, Any]] = []
 
     for group in unique_groups:
         test_mask = groups == group
@@ -60,53 +111,62 @@ def _grouped_ridge_predictions(
 
         if len(present_classes) == 0:
             predictions[test_mask] = labels[0]
-            continue
-        if len(present_classes) == 1:
+        elif len(present_classes) == 1:
             predictions[test_mask] = present_classes[0]
-            completed_folds += 1
-            continue
+        else:
 
-        feature_mean = x_train.mean(axis=0)
-        feature_scale = x_train.std(axis=0)
-        feature_scale[feature_scale < 1e-6] = 1.0
-        x_train = (x_train - feature_mean) / feature_scale
-        x_test = (x_test - feature_mean) / feature_scale
+            feature_mean = x_train.mean(axis=0)
+            feature_scale = x_train.std(axis=0)
+            feature_scale[feature_scale < 1e-6] = 1.0
+            x_train = (x_train - feature_mean) / feature_scale
+            x_test = (x_test - feature_mean) / feature_scale
 
-        n_train = len(y_train)
-        n_classes = len(present_classes)
-        weights_by_class = {
-            label: n_train / (n_classes * count)
-            for label, count in zip(present_classes, class_counts, strict=True)
-        }
-        sample_weights = np.asarray(
-            [weights_by_class[label] for label in y_train],
-            dtype=np.float64,
+            n_train = len(y_train)
+            n_classes = len(present_classes)
+            weights_by_class = {
+                label: n_train / (n_classes * count)
+                for label, count in zip(present_classes, class_counts, strict=True)
+            }
+            sample_weights = np.asarray(
+                [weights_by_class[label] for label in y_train],
+                dtype=np.float64,
+            )
+            sqrt_weights = np.sqrt(sample_weights)
+
+            one_hot = np.zeros((n_train, n_classes), dtype=np.float64)
+            class_to_column = {label: index for index, label in enumerate(present_classes)}
+            for row_index, label in enumerate(y_train):
+                one_hot[row_index, class_to_column[label]] = 1.0
+
+            x_center = np.average(x_train, axis=0, weights=sample_weights)
+            y_center = np.average(one_hot, axis=0, weights=sample_weights)
+            x_weighted = (x_train - x_center) * sqrt_weights[:, None]
+            y_weighted = (one_hot - y_center) * sqrt_weights[:, None]
+
+            gram = x_weighted @ x_weighted.T
+            gram.flat[:: len(gram) + 1] += alpha
+            try:
+                coefficients = x_weighted.T @ np.linalg.solve(gram, y_weighted)
+                scores = (x_test - x_center) @ coefficients + y_center
+                predictions[test_mask] = present_classes[np.argmax(scores, axis=1)]
+            except np.linalg.LinAlgError:
+                predictions[test_mask] = present_classes[0]
+
+        fold_true = labels[test_mask]
+        fold_pred = predictions[test_mask]
+        fold_records.append(
+            {
+                "group_id": str(group),
+                "sample_count": int(np.sum(test_mask)),
+                "accuracy": float(np.mean(fold_true == fold_pred)),
+                "balanced_accuracy": _balanced_accuracy(fold_true, fold_pred),
+                "macro_f1": _macro_f1(fold_true, fold_pred)[0],
+            }
         )
-        sqrt_weights = np.sqrt(sample_weights)
-
-        one_hot = np.zeros((n_train, n_classes), dtype=np.float64)
-        class_to_column = {label: index for index, label in enumerate(present_classes)}
-        for row_index, label in enumerate(y_train):
-            one_hot[row_index, class_to_column[label]] = 1.0
-
-        x_center = np.average(x_train, axis=0, weights=sample_weights)
-        y_center = np.average(one_hot, axis=0, weights=sample_weights)
-        x_weighted = (x_train - x_center) * sqrt_weights[:, None]
-        y_weighted = (one_hot - y_center) * sqrt_weights[:, None]
-
-        gram = x_weighted @ x_weighted.T
-        gram.flat[:: len(gram) + 1] += alpha
-        try:
-            coefficients = x_weighted.T @ np.linalg.solve(gram, y_weighted)
-            scores = (x_test - x_center) @ coefficients + y_center
-            predictions[test_mask] = present_classes[np.argmax(scores, axis=1)]
-        except np.linalg.LinAlgError:
-            predictions[test_mask] = present_classes[0]
-        completed_folds += 1
 
     if len(predictions) != n_samples:
         raise RuntimeError("Не все сценарии получили out-of-fold предсказание.")
-    return predictions, completed_folds
+    return predictions, fold_records
 
 
 def _separation_score(features: np.ndarray, labels: np.ndarray) -> float | None:
@@ -168,10 +228,14 @@ def analyze_activations(
         layer_name = "Embedding" if layer_index == 0 else f"Layer {layer_index}"
         for field, display_name in TARGET_FIELDS.items():
             labels = target_labels[field]
-            predictions, folds = _grouped_ridge_predictions(
+            predictions, fold_records = _grouped_ridge_predictions(
                 layer_features, labels, groups, alpha
             )
             classes = np.unique(labels)
+            macro_f1, per_class_f1 = _macro_f1(labels, predictions, classes)
+            confusion = _confusion_matrix(labels, predictions, classes)
+            fold_balanced = [row["balanced_accuracy"] for row in fold_records]
+            ci_lower, ci_upper = _bootstrap_group_interval(fold_balanced)
             metrics.append(
                 {
                     "layer_index": layer_index,
@@ -187,10 +251,18 @@ def analyze_activations(
                     },
                     "accuracy": float(np.mean(predictions == labels)),
                     "balanced_accuracy": _balanced_accuracy(labels, predictions),
+                    "macro_f1": macro_f1,
+                    "per_class_f1": per_class_f1,
+                    "confusion_matrix_labels": [_label_key(label) for label in classes],
+                    "confusion_matrix": confusion,
                     "chance_balanced_accuracy": float(1.0 / len(classes)),
+                    "fold_balanced_accuracy_mean": float(np.mean(fold_balanced)),
+                    "fold_balanced_accuracy_std": float(np.std(fold_balanced)),
+                    "fold_balanced_accuracy_ci95": [ci_lower, ci_upper],
+                    "fold_metrics": fold_records,
                     "separation_rms": _separation_score(layer_features, labels),
                     "cross_validation": "leave-one-group-out",
-                    "folds": int(folds),
+                    "folds": int(len(fold_records)),
                     "ridge_alpha": float(alpha),
                 }
             )
@@ -210,6 +282,7 @@ def analyze_activations(
             "layer_index": best["layer_index"],
             "layer_name": best["layer_name"],
             "balanced_accuracy": best["balanced_accuracy"],
+            "macro_f1": best["macro_f1"],
             "chance_balanced_accuracy": best["chance_balanced_accuracy"],
             "separation_rms": best["separation_rms"],
         }
@@ -223,12 +296,15 @@ def analyze_activations(
         "activation_dtype": str(activations.dtype),
         "analysis_method": "grouped ridge linear probe",
         "cross_validation": "leave-one-group-out",
+        "scenario_dataset_versions": sorted({
+            str(row.get("dataset_version", "unknown")) for row in manifest
+        }),
         "ridge_alpha": float(alpha),
         "targets": best_layers,
         "warning": (
-            "Пилотный набор мал и предназначен для проверки аналитического конвейера. "
-            "Показатели не являются надёжным научным доказательством и требуют "
-            "расширенной сбалансированной выборки и независимых перефразирований."
+            "Показатели являются исследовательской диагностикой, а не доказательством "
+            "эмоциональных переживаний. Нужны независимые перефразирования, расширение "
+            "семантических семейств и проверки устойчивости на новых шаблонах."
         ),
     }
     return metrics, summary
@@ -269,6 +345,14 @@ def _write_report(
         "separation_rms",
         "cross_validation",
         "folds",
+        "macro_f1",
+        "per_class_f1",
+        "confusion_matrix_labels",
+        "confusion_matrix",
+        "fold_balanced_accuracy_mean",
+        "fold_balanced_accuracy_std",
+        "fold_balanced_accuracy_ci95",
+        "fold_metrics",
         "ridge_alpha",
     ]
     with (output_dir / "layer_metrics.csv").open("w", encoding="utf-8-sig", newline="") as stream:
@@ -276,9 +360,11 @@ def _write_report(
         writer.writeheader()
         for row in metrics:
             saved = dict(row)
-            saved["class_distribution"] = json.dumps(
-                saved["class_distribution"], ensure_ascii=False
-            )
+            for field in (
+                "class_distribution", "per_class_f1", "confusion_matrix_labels",
+                "confusion_matrix", "fold_balanced_accuracy_ci95", "fold_metrics",
+            ):
+                saved[field] = json.dumps(saved[field], ensure_ascii=False)
             writer.writerow(saved)
 
     lines = [
@@ -294,13 +380,14 @@ def _write_report(
         "",
         "## Лучший слой по balanced accuracy",
         "",
-        "| Цель | Слой | Balanced accuracy | Случайный baseline |",
-        "|---|---:|---:|---:|",
+        "| Цель | Слой | Balanced accuracy | Macro F1 | Случайный baseline |",
+        "|---|---:|---:|---:|---:|",
     ]
     for _field, result in summary["targets"].items():
         lines.append(
             f"| {result['label']} | {result['layer_name']} | "
             f"{result['balanced_accuracy']:.3f} | "
+            f"{result['macro_f1']:.3f} | "
             f"{result['chance_balanced_accuracy']:.3f} |"
         )
     lines.extend(["", "## Ограничения", "", summary["warning"], ""])
