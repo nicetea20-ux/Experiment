@@ -257,17 +257,14 @@ def analyze_activations(
         layer_name = "Embedding" if layer_index == 0 else f"Layer {layer_index}"
         for field, display_name in TARGET_FIELDS.items():
             labels = target_labels[field]
-            predictions, fold_balanced = _grouped_ridge_predictions(
+            classes = np.unique(labels)
+            predictions, fold_records = _grouped_ridge_predictions(
                 layer_features, labels, groups, alpha, classes
             )
-            classes = np.unique(labels)
             macro_f1, per_class_f1 = _macro_f1(labels, predictions, classes)
             confusion = _confusion_matrix(labels, predictions, classes)
+            fold_balanced = [row["balanced_accuracy"] for row in fold_records]
             ci_lower, ci_upper = _bootstrap_group_interval(fold_balanced)
-            fold_records = [
-                {"group_id": str(group), "balanced_accuracy": float(score)}
-                for group, score in zip(np.unique(groups), fold_balanced, strict=True)
-            ]
             metrics.append(
                 {
                     "layer_index": layer_index,
