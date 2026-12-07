@@ -35,7 +35,8 @@ def main() -> int:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
     started = time.time()
-    emit("Загружаю токенизатор…")
+    emit("Проверяю вычислительное устройство…", phase="preparing")
+    emit("Загружаю токенизатор…", phase="tokenizer_loading")
 
     try:
         tokenizer = AutoTokenizer.from_pretrained(
@@ -43,7 +44,7 @@ def main() -> int:
             local_files_only=True,
             trust_remote_code=False,
         )
-        emit("Загружаю модель. Это может занять некоторое время…")
+        emit("Загружаю веса модели в память. Это может занять некоторое время…", phase="model_loading")
         model = AutoModelForCausalLM.from_pretrained(
             str(args.model),
             local_files_only=True,
@@ -67,7 +68,7 @@ def main() -> int:
         inputs = {key: value.to(input_device) for key, value in inputs.items()}
         if device == "cuda":
             torch.cuda.reset_peak_memory_stats()
-        emit("Выполняю контрольный forward pass с извлечением hidden states…")
+        emit("Выполняю контрольный forward pass с извлечением hidden states…", phase="forward_pass")
         with torch.inference_mode():
             outputs = model(
                 **inputs,
@@ -92,6 +93,7 @@ def main() -> int:
         emit(f"Ошибка контрольного forward pass: {type(exc).__name__}: {exc}")
         return 4
 
+    emit("Сохраняю отчёт MOT-EXP0…", phase="saving")
     summary = {
         "experiment": "MOT-EXP0",
         "model_type": getattr(model.config, "model_type", None),
