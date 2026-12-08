@@ -215,17 +215,22 @@ Experiment Workbench отвечает за исследование, воспр�
 
 ### DYN-2 — baseline модели и оборудования
 
-- [ ] Установить точную идентичность текущей Qwen3-4B Q4 Ruadapt: upstream checkpoint/revision, происхождение GGUF, tokenizer, chat template, hash и параметры runtime.
-- [ ] Проверить read-only GGUF inspector Workbench по [спецификации DYN-2](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md); кодовый прототип находится в ветке `feat/gguf-model-fingerprint-20261208`.
-- [ ] Проверить parser/unit tests и UI на реальном Windows build; не считать прототип прошедшим, пока тесты не запускались.
-- [ ] Сверить metadata-derived сведения с upstream checkpoint и источником конвертации; отдельно выполнить SHA-256 по явному действию.
+**Спецификация:** [DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md). Read-only прототип GGUF inspector и UI находится в ветке `feat/gguf-model-fingerprint-20261208`; локальные Windows-тесты и проверка на production GGUF ещё не выполнены.
+
+- [x] Подготовить спецификацию паспорта GGUF: поля идентичности, provenance, архитектуры, tokenizer/template, quantization, tensor types и границы доказательности.
+- [x] Подготовить read-only parser GGUF v2/v3, который читает metadata и tensor descriptors без загрузки tensor payload.
+- [x] Подключить в Workbench отдельный выбор GGUF-файла и просмотр metadata; не включать GGUF в HF-only MOT-EXP1 worker.
+- [x] Добавить отдельную подтверждаемую background-операцию SHA-256; быстрый metadata scan не читает весь файл.
+- [x] Установить, какие metadata не доказывают точное происхождение Base/Instruct/adaptation, и какие внешние проверки нужны.
+- [ ] Выполнить локальные unit tests и static checks для parser/UI; не объявлять их пройденными до фактического запуска.
+- [ ] Проверить inspector на реальном Qwen3-4B Q4 Ruadapt GGUF и сопоставить вывод с независимым GGUF reader.
+- [ ] Установить точный upstream checkpoint/revision, происхождение GGUF, tokenizer, chat template, hash и параметры runtime.
 - [ ] Сохранить Qwen3-1.7B-Base в Workbench как лёгкую тестовую модель для проверки методик, не считать её production-эквивалентом.
 - [ ] Подготовить воспроизводимый профиль RTX 4060 / RAM 16 GB / Windows 10.
 - [ ] Измерить baseline памяти, CPU/GPU, энергии и поведения в выбранной игре.
 - [ ] Зафиксировать критерии безопасного ресурсного резерва до выбора production-кандидата.
 
-**Gate:** воспроизводимые baseline-отчёты и точные профили model + quantization + tokenizer/template + adapter + backend + hardware.
-
+**Gate:** воспроизводимый точный профиль текущей production-модели (включая происхождение и hash), подтверждённая связка tokenizer/template + adapter + backend + hardware, и измеренный baseline ресурсов. Только после этого разрешается сравнение production-кандидатов на целевом ПК.
 ### DYN-3 — проверка существующих механизмов
 
 - [ ] Создать отдельные минимальные тесты для наиболее перспективных архитектур без изменения AI Girlfriend Next.
@@ -359,4 +364,4 @@ Experiment Workbench отвечает за исследование, воспр�
 
 ---
 
-**Текущий следующий шаг:** DYN-1 — провести независимый обзор существующих механизмов и заполнить сравнительную матрицу. Не начинать тяжёлые эксперименты и не менять AI Girlfriend Next до фиксации кандидатов и критериев проверки.
+**Текущий следующий шаг:** DYN-2 — проверить read-only GGUF inspector в отдельной Workbench-среде, затем снять паспорт Qwen3-4B Q4 Ruadapt и baseline целевого ПК. Не менять production AI Girlfriend Next и не начинать тяжёлые эксперименты до точной идентификации модели.
