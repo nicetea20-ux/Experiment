@@ -1,7 +1,7 @@
-# DYN-1 — предварительный обзор архитектур непрерывной когнитивной динамики
+# DYN-1 — архитектурный обзор и план проверок
 
 **Дата проверки:** 8 декабря 2026 года  
-**Статус:** первый исследовательский проход завершён; DYN-1 ещё НЕ закрыт. Нужна проверка отдельных исходников и согласованный план минимальных прототипов.  
+**Статус:** DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Архитектура не выбрана; следующий этап — DYN-2 и проверка профиля production-модели.  
 **Область:** AI Girlfriend Next / Experiment Workbench  
 **Целевое оборудование:** Windows 10, RTX 4060 8 GB VRAM, RAM 16 GB, Intel Core i5.
 
@@ -49,6 +49,52 @@
 | Latent Recurrent Thoughts (LRT) | Малый recurrent latent reasoner передаёт непрерывные представления замороженному LLM-декодеру | Есть recurrent latent steps, но основной LLM может оставаться frozen | Модульная схема | Полезный сравнительный пример, но не принимается as-is: не должен заменять центральную модель вспомогательным модулем |
 
 Матрица отражает не общий рейтинг качества моделей, а пригодность к нашей архитектурной задаче.
+
+## 2.1. Итоговый source audit (8 декабря 2026)
+
+### RWKV-7 G1l
+
+Официальная [RWKV llama.cpp guide](https://wiki.rwkv.com/inference/llamacpp) подтверждает общую поддержку RWKV-6/7 в llama.cpp и перечисляет Windows NVIDIA CUDA packages, включая CUDA 12.4+. Это подтверждает documented Windows runtime route для семейства, но не гарантирует, что конкретный сторонний GGUF G1l будет безошибочно работать в нашей сборке.
+
+В карточке community [G1l GGUF](https://huggingface.co/shoumenchougou/RWKV7-G1l-1.5B-GGUF) указаны Q4_K_M/Q5_K_M/Q6_K/Q8_0/FP16. Автор проверял Q6 через Ollama, а не публиковал полный тест конкретного Q4_K_M файла в нашей llama.cpp b12811. Следовательно, первый runtime smoke-test должен подтвердить именно выбранный файл/adapter/backend.
+
+**Аудиторский вывод:** хороший первый recurrent-LM baseline для state continuation. Автономный латентный шаг без нового токена в штатной реализации не подтверждён.
+
+### CTM
+
+Официальный [репозиторий CTM](https://github.com/SakanaAI/continuous-thought-machines) содержит код и Apache-2.0 license. Инспекция публичного `ContinuousThoughtMachine.forward` показывает, что `activated_state` и `trace` инициализируются заново при каждом вызове; публичный интерфейс принимает внешний вход `x` и не предоставляет полноценный persistent `state_in/state_out` между отдельными forward calls.
+
+**Аудиторский вывод:** CTM — хороший кандидат для исследования интегрированного временного нейронного контура, но не готовая центральная LLM и не готовый persistent runtime. Требуется stateful adapter и связь с латентным представлением языковой модели.
+
+### Ouro-2.6B-Thinking
+
+Официальный проект Ouro описывает четыре повторных прохода shared decoder stack. Это добавляет глубину обработки токена, но не автономную работу между токенами. [llama.cpp PR #29823](https://github.com/ggml-org/llama.cpp/pull/29823) на дату проверки остаётся открытым и не слитым; публикации автора PR не дают полного end-to-end подтверждения точной связки Ouro-2.6B-Thinking Q4 + Windows 10 + RTX 4060. Официальная страница проекта также указывает на изменения в vLLM: v0.26.0 — последняя версия с native support, в v0.27.0 поддержку удалили.
+
+**Аудиторский вывод:** оставить в shortlist как looped LLM; сначала reference test с захватом состояний по проходам и измерением цены 1/2/4 loops. Не считать решение непрерывности.
+
+### CfC/LTC и CT-LLM
+
+[Официальный CfC repository](https://github.com/raminmh/CfC) содержит исследовательскую реализацию и Apache-2.0 license. CfC/LTC — механизмы динамики состояния, не языковая модель.
+
+[CT-LLM](https://github.com/jiachenwestlake1/CT-LLM) сопровождает ICML 2026 paper [Text Generation as Continuous Latent Dynamics via Reinforcement Learning](https://proceedings.mlr.press/v306/jia26h.html). README заявляет Neural ODE, SFT + RL и варианты 0.4B–2.1B. Однако на момент аудита публичное дерево показывает research code/configuration, но не pretrained checkpoints и не release. README badge/setup classifier заявляют MIT, но явный LICENSE-файл и распознанная GitHub license metadata не обнаружены. До появления проверяемого текста лицензии не включать код в производный продукт.
+
+**Аудиторский вывод:** CT-LLM заслуживает code-level follow-up, но сейчас не является downloadable ready-to-run кандидатом. CfC/LTC подходит для небольшого обучаемого state-transition прототипа, если будет доказана полезность и интеграция.
+
+### LRT как сравнительный архитектурный пример
+
+[Latent Recurrent Thoughts](https://aclanthology.org/2026.findings-emnlp.578/) описывает маленький рекуррентный reasoner, который уточняет латенты перед frozen LLM decoder. Это полезный пример модульной рекурсии, но не подходит в исходном виде, если центральная LLM остаётся замороженным декодером и не участвует в обновлении когнитивного состояния.
+
+## 2.2. Минимальные опровергающие тесты
+
+| Кандидат | Минимальный тест | Что опровергнет идею |
+|---|---|---|
+| RWKV-7 G1l 1.5B | Сравнить один непрерывный проход с сегментированными вызовами и переносом recurrent state; затем проверить, можно ли обучить внутренний latent transition без внешнего пользовательского токена | State continuation не совпадает с непрерывным проходом; или no-input transition невозможен/неинформативен без существенной модификации |
+| CTM | Добавить в отдельном prototype `state_in/state_out`; сравнить reset vs continuation; подать latent projection от языкового encoder | Состояние нестабильно, не сохраняет информацию или не влияет на отложенную задачу |
+| Ouro | На reference Transformers захватить состояния после каждого loop; сравнить 1/2/4 pass latency, memory и эффект | Дополнительные loops не дают устойчивого выигрыша либо цена несовместима с ресурсным бюджетом |
+| CfC/LTC / CT-LLM | Небольшой synthetic state-transition task с previous-state dependence, ablation, random/frozen baselines и anti-collapse metrics | Состояние схлопывается, становится случайным или не влияет причинно на последующую обработку |
+| LRT (comparator) | Сравнить frozen-decoder architecture с интегрированной/shared-state версией | Центр остаётся только frozen decoder, а все внутренние обновления вынесены во вспомогательную модель |
+
+Все тесты — лабораторные прототипы, не доказательства сознания. Для каждого проверять held-out scenarios и representation collapse risk.
 
 ## 3. Кандидат 1 — RWKV-7 G1l 1.5B
 
@@ -214,9 +260,8 @@ Looped reasoning — это не autonomous no-input processing. Ouro интер
 
 ### Следующий шаг
 
-1. Завершить DYN-1 точечной проверкой исходников и лицензий для четырёх направлений.
-2. Зафиксировать точный profile RWKV G1l GGUF (конверсия third-party) и подтвердить Windows runtime в отдельном экспериментальном build.
-3. Подготовить минимальные тестовые спецификации для RWKV state continuation и CTM stateful adapter.
-4. Перейти к DYN-2: fingerprint текущей Qwen3-4B Q4 Ruadapt и baseline ПК. Аппаратный этап потребует пользователя только для запуска подготовленного инструмента/сборки и передачи отчёта.
+DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Никакая архитектура не выбрана.
 
-**Текущий вывод:** практический recurrent-LM baseline и отдельная нейронная динамическая подсистема сейчас выглядят более перспективным первым экспериментом, чем ставка на одну looped LLM. Но окончательная архитектура остаётся открытой до сравнения результатов.
+Следующий этап — DYN-2: точная идентификация текущей Qwen3-4B Q4 Ruadapt и baseline ПК. Спецификация и первый read-only прототип GGUF паспорта описаны в [DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md). Прототип в ветке `feat/gguf-model-fingerprint-20261208` добавляет чтение metadata и tensor descriptors без загрузки weights, но пока не прошёл локальные Windows-тесты и не включён в stable build.
+
+**Текущий вывод:** у нас есть четыре направления, пригодные для первых проверок, и ясные опровергающие тесты. Готового решения автономной непрерывной когнитивной деятельности пока нет. Архитектура остаётся открытой до экспериментов.
