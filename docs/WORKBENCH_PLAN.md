@@ -41,7 +41,7 @@ Workbench может использовать иную лёгкую модель
 
 ### Следующий инструмент — паспорт GGUF DYN-2
 
-Подготовлена [спецификация паспорта GGUF](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md) и read-only прототип в ветке `feat/gguf-model-fingerprint-20261208`. Он извлекает metadata и tensor-type histogram, не читая tensor payload. 9/9 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов прошли. Проверка целевого Python 3.11, Ruff, Windows build и реального production GGUF остаётся открытой. Прототип не является частью стабильной сборки Workbench.
+Подготовлена [спецификация паспорта GGUF](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md) и read-only прототип в ветке `feat/gguf-model-fingerprint-20261208`. Он извлекает metadata и tensor-type histogram, не читая tensor payload. 10/10 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов прошли. Проверка целевого Python 3.11, Ruff, Windows build и реального production GGUF остаётся открытой. Прототип не является частью стабильной сборки Workbench.
 
 ## 1. Продуктовая цель
 
