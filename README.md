@@ -102,4 +102,5 @@ python -m experiment_workbench
 - [Подробный план Workbench](docs/WORKBENCH_PLAN.md)
 - [Формат результатов экспериментов](docs/EXPERIMENT_FORMAT.md)
 - [Дизайн расширенного факторного набора v2](docs/BENCHMARK_V2.md)
+- [Протокол DEV-6.2A: crowd-enVENT и проверка на человеческих текстах](docs/DEV_6_2_CROWD_ENVENT_PROTOCOL.md)
 - [Исследовательские этапы и методика](README.md#статус)
