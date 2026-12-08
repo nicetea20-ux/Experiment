@@ -1166,8 +1166,9 @@ class ExperimentWorkbench(tk.Tk):
             f"Tokenizer pre: {inspection.tokenizer_pre}",
             f"Chat template: {'есть' if inspection.chat_template_present else 'нет'} "
             f"({inspection.chat_template_length} символов)",
-            f"Источник checkpoint: {inspection.source_repo_url or inspection.source_url}",
-            f"Репозиторий GGUF: {inspection.converted_repo_url}",
+            f"Источник checkpoint (repo): {inspection.source_repo_url}",
+            f"Источник/публикация: {inspection.source_url}",
+            f"Репозиторий конвертированного GGUF: {inspection.converted_repo_url}",
             f"Кто квантовал: {inspection.quantized_by}",
             f"URL модели: {inspection.model_url}",
             f"Base model count: {inspection.base_model_count}",
