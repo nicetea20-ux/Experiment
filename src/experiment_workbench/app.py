@@ -1117,6 +1117,10 @@ class ExperimentWorkbench(tk.Tk):
         )
         self._set_busy(False, message, success=inspection.valid and inspection.sha256 is not None)
         self._display_gguf_inspection(inspection)
+        if inspection.valid and inspection.sha256:
+            self.status_var.set("SHA-256 рассчитан. Хэш отображён в паспорте GGUF.")
+        elif not inspection.valid:
+            self.status_var.set("Не удалось рассчитать SHA-256 GGUF.")
 
     def _display_gguf_inspection(self, inspection: GGUFInspection) -> None:
         self.last_gguf_inspection = inspection
