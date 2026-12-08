@@ -358,20 +358,13 @@ def inspect_gguf_file(
                 errors=["Указанный файл не существует или не является файлом."],
             )
         file_size = path.stat().st_size
-    except OSError as exc:
-        return GGUFInspection(
-            path=str(path),
-            valid=False,
-            file_size_bytes=0,
-            errors=[f"Не удалось получить сведения о файле: {exc}"],
-        )
         resolved_path = str(path.resolve())
     except (OSError, RuntimeError) as exc:
         return GGUFInspection(
             path=str(path),
             valid=False,
             file_size_bytes=0,
-            errors=[f"Не удалось получить путь к файлу: {exc}"],
+            errors=[f"Не удалось получить сведения о файле: {exc}"],
         )
     result = GGUFInspection(path=resolved_path, valid=False, file_size_bytes=file_size)
 
