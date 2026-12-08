@@ -202,4 +202,4 @@ def test_inspector_rejects_duplicate_tensor_names(tmp_path):
     result = inspect_gguf_file(model_path)
 
     assert result.valid is False
-    assert any("дублирующееся имя тензора" in error.lower() for error in result.errors)
+    assert result.errors and "Дублирующееся имя тензора GGUF" in result.errors[0]
