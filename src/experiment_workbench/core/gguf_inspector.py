@@ -511,6 +511,10 @@ def inspect_gguf_file(
             "Метаданные GGUF не доказывают Base/Instruct/адаптацию и происхождение checkpoint. "
             "Нужны hash и внешние источники конвертации."
         )
+        result.warnings.append(
+            "Инспектор разбирает заголовок, метаданные и descriptors тензоров, но не "
+            "проверяет наличие или целостность tensor payload и не выполняет runtime load."
+        )
 
         if calculate_sha256:
             digest = hashlib.sha256()
