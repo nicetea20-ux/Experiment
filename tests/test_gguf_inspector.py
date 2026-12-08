@@ -40,6 +40,7 @@ def _make_gguf(path):
             _metadata_string("tokenizer.chat_template", "{{ messages }}"),
             _metadata_string_array("tokenizer.ggml.tokens", ["<pad>", "<bos>", "<eos>"]),
             _metadata_string("general.source.repo_url", "https://huggingface.co/example/model"),
+            _metadata_u32("general.base_model.count", 1),
             _metadata_string("general.base_model.0.name", "Qwen3-4B-Base"),
             _metadata_string("general.base_model.0.repo_url", "https://huggingface.co/Qwen/Qwen3-4B-Base"),
             _metadata_string_array("general.languages", ["en", "ru"]),
@@ -51,7 +52,7 @@ def _make_gguf(path):
     )
     header = (
         b"GGUF"
-        + struct.pack("<IQQ", 3, 1, 16)
+        + struct.pack("<IQQ", 3, 1, 17)
         + metadata
         + tensor_info
     )
@@ -77,6 +78,7 @@ def test_inspector_reads_metadata_without_loading_tensor_payload(tmp_path):
     assert result.vocab_size == 151936
     assert result.tokenizer_token_count == 3
     assert result.chat_template_present is True
+    assert result.base_model_count == 1
     assert result.base_model_name == "Qwen3-4B-Base"
     assert result.base_model_repo_url.endswith("/Qwen3-4B-Base")
     assert result.languages == ["en", "ru"]
