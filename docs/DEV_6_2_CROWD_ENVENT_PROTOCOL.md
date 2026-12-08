@@ -299,7 +299,8 @@ Inner cross-validation для подбора параметров также г�
 
 - `worker/capture_activations.py` по-прежнему ожидает `scenario_id`, `group_id`, четыре факторные метки и `prompt`;
 - `worker/analyze_activations.py` по-прежнему ожидает четыре категориальные цели и выполняет классификацию, а не регрессию;
-- новый `worker/capture_crowd_envent.py` уже реализован; регрессионный analyzer пока отсутствует.
+- новый `worker/capture_crowd_envent.py` реализован и проверяет ID/hash/fold alignment прямо в NPZ;
+- новый `worker/analyze_crowd_envent.py` реализован: nested grouped ridge regression, семь основных appraisal-целей и три baseline. Он пока не подключён к GUI.
 
 Оставшиеся и завершённые задачи:
 
@@ -307,10 +308,10 @@ Inner cross-validation для подбора параметров также г�
 2. [x] Фильтр основной выборки по точному значению поля `did_you_lie?`.
 3. [x] Построение author/text connected components и детерминированного пятифолдового разбиения.
 4. [x] Capture worker для текста с сохранением record IDs, source hashes и fold IDs прямо в NPZ; повторная проверка массивов после сохранения.
-5. [ ] Регрессионный analyzer с nested grouped CV, baseline и метриками выше.
+5. [x] Регрессионный analyzer с nested grouped CV, baseline и метриками выше; end-to-end проверка на синтетическом fixture проходит в CI.
 6. [x] Проверки, исключающие пересечения авторов и повторов текста между folds.
 7. [x] Предварительная проверка и повторная сверка порядка record IDs, source hashes и fold IDs между prepared dataset, manifest и NPZ.
-8. [ ] Локальный отчёт анализа, содержащий dataset hashes, параметры модели, fold assignment, исключения и все отрицательные результаты.
+8. [x] Формирование локального отчёта, OOF predictions и source hashes. Реальные результаты и исключения появятся только после полного capture/analysis.
 
 ### Реализованный первый инструмент импорта
 
@@ -350,6 +351,32 @@ python worker/capture_crowd_envent.py --model "C:\\Models\\Qwen3-4B-Base" --data
 
 **Ограничение текущего статуса:** preflight, проверка структуры NPZ и тесты выравнивания проверены в GitHub Research CI. Полный capture 3 528 записей на пользовательской модели и Windows/GPU ещё не выполнялся. Capture-worker запускается вручную и пока не подключён к интерфейсу Workbench.
 
+### Реализованный регрессионный анализатор
+
+Добавлен отдельный `worker/analyze_crowd_envent.py`. Он не использует старый категориальный analyzer и работает только с crowd-enVENT run, содержащим `activations.npz` и `activation_manifest.json`.
+
+Пример ручного запуска из корня репозитория:
+
+```powershell
+python worker/analyze_crowd_envent.py --run-dir "$env:LOCALAPPDATA\\ExperimentWorkbench\\runs\\crowd_envent_test" --dataset-dir "$env:LOCALAPPDATA\\ExperimentWorkbench\\datasets\\crowd_envent_naturalistic_v1" --output "$env:LOCALAPPDATA\\ExperimentWorkbench\\analyses\\crowd_envent_naturalistic_v1"
+```
+
+Методика реализации:
+
+- пять заранее назначенных outer folds по author/text components; три внутренних grouped folds для выбора alpha;
+- ridge regression отдельно для семи целей; сетка alpha: 0.01, 0.1, 1, 10, 100, 1000;
+- основной слой — последний Transformer-блок, выбранный до анализа; alpha подбирается для каждой цели на этом слое внутри train-fold;
+- остальные hidden-state слои публикуются как исследовательский профиль и используют alpha, выбранный на основном слое;
+- lexical baseline: word unigrams/bigrams и character 3–5-grams, hashing TF-IDF размерности 1 024, IDF вычисляется только на train, ridge regression;
+- prompt-emotion baseline использует метку эмоции, заданную человеку инструкцией, но не подаёт её в hidden-state capture;
+- третий baseline — среднее train-оценки;
+- метрики: MAE, RMSE, Pearson, Spearman и R²; кластерный bootstrap по author/text components для 95% интервалов. Интервалы для hidden-state профиля публикуются только для заранее выбранного основного слоя;
+- результаты сохраняются в `analysis_summary.json`, `target_metrics.csv`, `oof_predictions.csv` и `report.md`.
+
+**Текущие ограничения:** label-permutation control, поправка множественных проверок для inferential p-values и коэффициенты межаннотаторского согласия для пяти читателей ещё не реализованы в analyzer. Поэтому текущий код выдаёт предсказательные и описательные метрики, но не должен использоваться для заявлений о статистически подтверждённом эффекте. Reader aggregates уже экспортируются импортёром, но сравнение с авторскими оценками и ICC остаётся следующим отдельным шагом.
+
+В GitHub Research CI на коммите `983a9e87fe9c7a2fb852f2a259f9033897b79e9c` прошли синтаксис, Ruff и все 13 unit-тестов, включая end-to-end тест анализатора на небольшом синтетическом fixture. Это проверяет кодовый путь, но **не** заменяет полный capture 3 528 текстов на пользовательской модели/GPU и анализ реальных активаций. Анализатор пока запускается вручную и не подключён к GUI.
+
 ### Ожидаемые локальные файлы запуска
 
 - `dataset_audit.json` — результат проверки исходного архива;
@@ -375,16 +402,16 @@ python worker/capture_crowd_envent.py --model "C:\\Models\\Qwen3-4B-Base" --data
 - [ ] Все основные target values находятся в диапазоне 1–5; пропуски и дубликаты обработаны по зафиксированному правилу.
 - [ ] Нет пересечения author/text components между folds.
 - [ ] Prompt emotion и другие метаданные исключены из входа hidden-state capture.
-- [ ] Реализован и протестирован новый capture/regression pipeline.
-- [ ] Список targets, baseline, метрики, outer/inner splits и seed заморожены до просмотра результатов.
+- [x] Реализован и unit-tested отдельный capture/regression pipeline; full capture на целевой модели ещё не выполнялся.
+- [x] Список targets, baseline, метрики, outer/inner splits и alpha grid зафиксированы в этом протоколе до запуска на реальных активациях.
 
 ### После анализа
 
-- [ ] Для каждой строки есть ровно один out-of-fold прогноз.
-- [ ] Результаты сравниваются со средним baseline, prompt-emotion baseline и TF-IDF baseline.
-- [ ] Доверительные интервалы рассчитаны по независимым компонентам.
-- [ ] Множественные сравнения скорректированы.
-- [ ] Читательские оценки сопровождаются оценкой межаннотаторского согласия.
+- [ ] Для каждой строки реального корпуса есть ровно один out-of-fold прогноз.
+- [ ] Реальные результаты сравниваются со средним baseline, prompt-emotion baseline и TF-IDF baseline.
+- [ ] Доверительные интервалы реального анализа рассчитаны по независимым компонентам.
+- [ ] До любых inferential p-values добавлены label-permutation control и заранее заданная поправка множественных сравнений.
+- [ ] Читательские оценки сопровождаются ICC/подходящей оценкой межаннотаторского согласия и сравнением с авторскими оценками.
 - [ ] Все ограничения и отрицательные результаты включены в отчёт.
 - [ ] В выводах не делаются утверждения о субъективном опыте или сознании.
 
