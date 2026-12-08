@@ -120,3 +120,8 @@ Experiment Workbench исследует внутренние представл�
 - [AI Girlfriend Next — единый мастер-план внутренних состояний моделей](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_MASTER_PLAN_MODEL_STATES.md) — MOT-EXP, probing, причинные проверки и перенос артефактов.
 
 Вопрос архитектуры постоянной центральной модели и вопрос переноса конкретных activation artifacts связаны, но это разные исследовательские треки. Итоговые артефакты должны быть повторно проверены на точной модели и backend, выбранных для AI Girlfriend Next.
+
+
+## Рабочий контекст ИИ-ассистента
+
+Обязательный общий контекст для работы над конечной системой и лабораторией: [AI Girlfriend Next — Skills.md](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Skills.md). В нём собраны карта обоих репозиториев, порядок чтения, общие цели, открытые архитектурные гипотезы, ограничения оборудования, правила GitHub и следующий приоритет DYN.
