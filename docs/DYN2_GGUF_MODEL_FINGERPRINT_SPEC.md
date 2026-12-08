@@ -115,7 +115,7 @@ GGUF inspector должен:
 - `tests/test_gguf_inspector.py` — synthetic fixtures и проверки структуры;
 - UI для выбора GGUF-файла и просмотра метаданных в разделе «Модели».
 
-Инспектор сканирует header, metadata и tensor descriptors. Он не читает данные самих тензоров. В UI явно отмечено, что GGUF passport не включает GGUF в текущий MOT-EXP1 capture worker: тот по-прежнему использует HF Transformers.
+Инспектор сканирует header, metadata и tensor descriptors. Он не читает данные самих тензоров, поэтому результат `valid` означает, что заголовок/метаданные/описания тензоров удалось разобрать, но **не** означает полную проверку целостности GGUF или tensor payload. В UI это предупреждение отображается явно. Паспорт также не включает GGUF в текущий MOT-EXP1 capture worker: тот по-прежнему использует HF Transformers.
 
 ### Ограничения первой реализации
 
@@ -141,7 +141,8 @@ GGUF inspector должен:
 
 ## 7. Критерии приёмки
 
-- Невалидный magic, truncated file, неизвестная версия, oversized counts/strings и выход за EOF приводят к понятной ошибке без падения UI.
+- Невалидный magic, truncated header/metadata/descriptors, неизвестная версия, oversized counts/strings и выход за EOF приводят к понятной ошибке без падения UI.
+- В отчёте явно указано, что tensor payload не читается и не проверяется; успешный разбор header не является полным file-integrity validation.
 - Валидные GGUF v2/v3 возвращают основные метаданные и tensor type histogram.
 - Большие tensor payload не читаются.
 - Файл остаётся неизменным.
