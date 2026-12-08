@@ -91,3 +91,49 @@ def test_preflight_rejects_modified_source_text_hash(tmp_path: Path) -> None:
         writer.writerows(rows)
     with pytest.raises(ValueError, match="text SHA-256 mismatch"):
         load_prepared_records(dataset_dir)
+
+
+def test_npz_alignment_verification_checks_all_row_identifiers(tmp_path: Path) -> None:
+    import numpy as np
+
+    from worker.capture_crowd_envent import verify_activation_bundle
+
+    records = [
+        {"record_id": "a", "source_text_sha256": "1" * 64, "fold_id": 0},
+        {"record_id": "b", "source_text_sha256": "2" * 64, "fold_id": 1},
+    ]
+    archive_path = tmp_path / "activations.npz"
+    np.savez_compressed(
+        archive_path,
+        hidden_states=np.zeros((2, 3, 4), dtype=np.float16),
+        record_ids=np.asarray(["a", "b"], dtype="U1"),
+        source_text_sha256=np.asarray(["1" * 64, "2" * 64], dtype="U64"),
+        fold_ids=np.asarray([0, 1], dtype=np.int16),
+    )
+    result = verify_activation_bundle(archive_path, records)
+    assert result == {
+        "record_id_order_matches_manifest": True,
+        "source_hash_order_matches_manifest": True,
+        "fold_order_matches_manifest": True,
+    }
+
+
+def test_npz_alignment_verification_rejects_reordered_record_ids(tmp_path: Path) -> None:
+    import numpy as np
+
+    from worker.capture_crowd_envent import verify_activation_bundle
+
+    records = [
+        {"record_id": "a", "source_text_sha256": "1" * 64, "fold_id": 0},
+        {"record_id": "b", "source_text_sha256": "2" * 64, "fold_id": 1},
+    ]
+    archive_path = tmp_path / "activations.npz"
+    np.savez_compressed(
+        archive_path,
+        hidden_states=np.zeros((2, 3, 4), dtype=np.float16),
+        record_ids=np.asarray(["b", "a"], dtype="U1"),
+        source_text_sha256=np.asarray(["1" * 64, "2" * 64], dtype="U64"),
+        fold_ids=np.asarray([0, 1], dtype=np.int16),
+    )
+    with pytest.raises(ValueError, match="record_ids do not match"):
+        verify_activation_bundle(archive_path, records)
