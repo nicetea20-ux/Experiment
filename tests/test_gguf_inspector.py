@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import hashlib
+import struct
+
+from experiment_workbench.core.gguf_inspector import inspect_gguf_file
+
+
+def _gguf_string(value: str) -> bytes:
+    encoded = value.encode("utf-8")
+    return struct.pack("<Q", len(encoded)) + encoded
+
+
+def _metadata_string(key: str, value: str) -> bytes:
+    return _gguf_string(key) + struct.pack("<I", 8) + _gguf_string(value)
+
+
+def _metadata_u32(key: str, value: int) -> bytes:
+    return _gguf_string(key) + struct.pack("<II", 4, value)
+
+
+def _metadata_string_array(key: str, values: list[str]) -> bytes:
+    result = _gguf_string(key) + struct.pack("<IQ", 9, 8, len(values))
+    return result + b"".join(_gguf_string(value) for value in values)
+
+
+def _make_gguf(path):
+    metadata = b"".join(
+        [
+            _metadata_string("general.architecture", "qwen3"),
+            _metadata_string("general.name", "Qwen3 4B Q4 Ruadapt"),
+            _metadata_u32("general.file_type", 15),
+            _metadata_u32("general.quantization_version", 2),
+            _metadata_u32("qwen3.block_count", 36),
+            _metadata_u32("qwen3.embedding_length", 2560),
+            _metadata_u32("qwen3.context_length", 32768),
+            _metadata_u32("qwen3.vocab_size", 151936),
+            _metadata_string("tokenizer.ggml.model", "gpt2"),
+            _metadata_string("tokenizer.ggml.pre", "qwen2"),
+            _metadata_string("tokenizer.chat_template", "{{ messages }}"),
+            _metadata_string_array("tokenizer.ggml.tokens", ["<pad>", "<bos>", "<eos>"]),
+            _metadata_string("general.source.repo_url", "https://huggingface.co/example/model"),
+        ]
+    )
+    tensor_info = (
+        _gguf_string("blk.0.attn_q.weight")
+        + struct.pack("<IQQIQ", 2, 2560, 2560, 12, 0)
+    )
+    header = (
+        b"GGUF"
+        + struct.pack("<IQQ", 3, 1, 13)
+        + metadata
+        + tensor_info
+    )
+    path.write_bytes(header)
+    return header
+
+
+def test_inspector_reads_metadata_without_loading_tensor_payload(tmp_path):
+    model_path = tmp_path / "model.gguf"
+    payload = _make_gguf(model_path)
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is True
+    assert result.version == 3
+    assert result.architecture == "qwen3"
+    assert result.name == "Qwen3 4B Q4 Ruadapt"
+    assert result.file_type == 15
+    assert result.file_type_label == "MOSTLY_Q4_K_M"
+    assert result.block_count == 36
+    assert result.embedding_length == 2560
+    assert result.context_length == 32768
+    assert result.vocab_size == 151936
+    assert result.tokenizer_token_count == 3
+    assert result.chat_template_present is True
+    assert result.tensor_type_counts == {"Q4_K": 1}
+    assert result.file_size_bytes == len(payload)
+    assert result.sha256 is None
+
+
+def test_inspector_can_calculate_sha256_when_explicitly_requested(tmp_path):
+    model_path = tmp_path / "model.gguf"
+    payload = _make_gguf(model_path)
+
+    result = inspect_gguf_file(model_path, calculate_sha256=True)
+
+    assert result.valid is True
+    assert result.sha256 == hashlib.sha256(payload).hexdigest()
+
+
+def test_inspector_rejects_non_gguf_file(tmp_path):
+    model_path = tmp_path / "not-model.gguf"
+    model_path.write_bytes(b"not a gguf")
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is False
+    assert any("сигнатура" in error.lower() for error in result.errors)
+
+
+def test_inspector_rejects_truncated_file(tmp_path):
+    model_path = tmp_path / "truncated.gguf"
+    model_path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 1, 1))
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is False
+    assert any("обрезан" in error.lower() for error in result.errors)
+
+
+def test_inspector_rejects_unreasonable_metadata_count(tmp_path):
+    model_path = tmp_path / "oversized.gguf"
+    model_path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 1, 10**9))
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is False
+    assert any("слишком много" in error.lower() for error in result.errors)
