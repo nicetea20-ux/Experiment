@@ -422,8 +422,9 @@ class ExperimentWorkbench(tk.Tk):
         self.model_details.insert(
             "1.0",
             "Выбери каталог HF или отдельный GGUF-файл и нажми соответствующую кнопку.\n\n"
-            "GGUF-инспектор читает заголовок, метаданные и описания тензоров; "
-            "он не читает сами веса, не запускает inference и не считает полный SHA-256.\n\n"
+            "Быстрый просмотр читает заголовок, метаданные и описания тензоров, "
+            "но не читает сами веса и не запускает inference. Полный SHA-256 можно "
+            "посчитать отдельно по кнопке с подтверждением.\n\n"
             "Важно: паспорт GGUF не доказывает происхождение checkpoint или качество модели "
             "и пока не делает GGUF доступным для MOT-EXP1 в Workbench.",
         )
@@ -1166,6 +1167,7 @@ class ExperimentWorkbench(tk.Tk):
             f"({inspection.chat_template_length} символов)",
             f"Источник checkpoint: {inspection.source_repo_url or inspection.source_url}",
             f"URL модели: {inspection.model_url}",
+            f"Base model count: {inspection.base_model_count}",
             f"Base model metadata: {inspection.base_model_name}",
             f"Base model repo: {inspection.base_model_repo_url}",
             f"Language metadata: {', '.join(inspection.languages) or 'не указаны'}",
