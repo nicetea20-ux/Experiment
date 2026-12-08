@@ -1179,7 +1179,7 @@ class ExperimentWorkbench(tk.Tk):
         ]
         report.extend(f"ОШИБКА: {item}" for item in inspection.errors)
         report.extend(f"ПРЕДУПРЕЖДЕНИЕ: {item}" for item in inspection.warnings)
-        report_text = "\\n".join(report)
+        report_text = "\n".join(report)
 
         if self.page == "model" and hasattr(self, "model_details"):
             self.model_details.configure(state="normal")
