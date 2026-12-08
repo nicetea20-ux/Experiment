@@ -521,9 +521,11 @@ def inspect_gguf_file(
             result.warnings.append("В GGUF не указано general.architecture.")
         if not result.name:
             result.warnings.append("В GGUF не указано general.name; точное имя checkpoint не подтверждено.")
-        if not result.source_repo_url and not result.source_url and not result.converted_repo_url:
+        if not result.source_repo_url and not result.base_model_repo_url:
             result.warnings.append(
-                "В метаданных нет ссылки на исходный checkpoint; происхождение нужно подтвердить отдельно."
+                "Нет явной ссылки на upstream checkpoint repository "
+                "(general.source.repo_url или general.base_model.*.repo_url). "
+                "general.repo_url может вести только на репозиторий конвертированного GGUF."
             )
         if result.base_model_count and result.base_model_count > 1:
             result.warnings.append(
