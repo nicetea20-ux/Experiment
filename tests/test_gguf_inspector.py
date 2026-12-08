@@ -202,3 +202,20 @@ def test_inspector_rejects_duplicate_tensor_names(tmp_path):
 
     assert result.valid is False
     assert result.errors and "Дублирующееся имя тензора GGUF" in result.errors[0]
+
+
+
+def test_inspector_rejects_invalid_utf8_metadata(tmp_path):
+    model_path = tmp_path / "invalid-utf8.gguf"
+    bad_value = (
+        _gguf_string("general.architecture")
+        + struct.pack("<I", 8)
+        + struct.pack("<Q", 1)
+        + b"\xff"
+    )
+    model_path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + bad_value)
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is False
+    assert result.errors and "utf-8" in result.errors[0].lower()
