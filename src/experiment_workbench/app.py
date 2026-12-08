@@ -1153,6 +1153,7 @@ class ExperimentWorkbench(tk.Tk):
             f"Размерная метка: {inspection.size_label}",
             f"File type: {inspection.file_type_label} ({inspection.file_type})",
             f"Quantization version: {inspection.quantization_version}",
+            f"Tensor data alignment: {inspection.alignment} bytes",
             f"Блоков: {inspection.block_count}",
             f"Embedding length: {inspection.embedding_length}",
             f"Context length: {inspection.context_length}",
