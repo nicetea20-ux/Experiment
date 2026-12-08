@@ -1,7 +1,7 @@
 # DYN-2 — спецификация паспорта GGUF и идентификации production-модели
 
 **Дата:** 8 декабря 2026 года  
-**Статус:** спецификация и read-only прототип подготовлены в ветке `feat/gguf-model-fingerprint-20261208`. 9/9 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов также прошли. Целевой Python 3.11, Windows build и реальный production GGUF ещё не проверены.  
+**Статус:** спецификация и read-only прототип подготовлены в ветке `feat/gguf-model-fingerprint-20261208`. 10/10 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов также прошли. Целевой Python 3.11, Windows build и реальный production GGUF ещё не проверены. Дополнительно проверяется отказ от повреждённых UTF-8 metadata strings.  
 **Назначение:** подготовить точный профиль текущей модели AI Girlfriend Next без загрузки весов в GPU/RAM и без изменения production-приложения.
 
 ## 1. Почему это нужно
@@ -127,7 +127,7 @@ GGUF inspector должен:
 - В первой версии отображаются метаданные base model id 0; multi-parent lineage может требовать расширения.
 - Split/shard определяется по метаданным; полный набор shard-файлов пока не проверяется.
 - Структурный synthetic test не заменяет проверку на реальном production GGUF.
-- 9 синтетических parser-тестов исполнены на временной копии и прошли под CPython 3.13.5; исходный Workbench target — Python 3.11. Это не заменяет тестирование Windows build и не проверяет реальный production GGUF.
+- 10 синтетических parser-тестов исполнены на временной копии и прошли под CPython 3.13.5; исходный Workbench target — Python 3.11. Это не заменяет тестирование Windows build и не проверяет реальный production GGUF.
 
 ## 6. План проверки на Windows
 
