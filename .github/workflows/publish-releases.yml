@@ -101,7 +101,7 @@ jobs:
       - name: Publish GitHub release
         shell: pwsh
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: v0.2.0-dev.2
           RELEASE_TITLE: Experiment Workbench v0.2.0-dev.2 — DEV-6.2A preview
           RELEASE_NOTES: |
