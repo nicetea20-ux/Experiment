@@ -115,6 +115,8 @@ _KEEP_KEYS = {
     "general.alignment",
     "general.source.url",
     "general.source.repo_url",
+    "general.repo_url",
+    "general.quantized_by",
     "general.base_model.count",
     "general.base_model.0.name",
     "general.base_model.0.repo_url",
@@ -183,6 +185,8 @@ class GGUFInspection:
     chat_template_length: int = 0
     source_url: str | None = None
     source_repo_url: str | None = None
+    converted_repo_url: str | None = None
+    quantized_by: str | None = None
     model_url: str | None = None
     license: str | None = None
     license_name: str | None = None
@@ -465,6 +469,8 @@ def inspect_gguf_file(
             result.source_repo_url = _as_optional_string(
                 metadata.get("general.source.repo_url")
             )
+            result.converted_repo_url = _as_optional_string(metadata.get("general.repo_url"))
+            result.quantized_by = _as_optional_string(metadata.get("general.quantized_by"))
             result.model_url = _as_optional_string(metadata.get("general.url"))
             result.license = _as_optional_string(metadata.get("general.license"))
             result.license_name = _as_optional_string(metadata.get("general.license.name"))
@@ -489,7 +495,7 @@ def inspect_gguf_file(
             result.warnings.append("В GGUF не указано general.architecture.")
         if not result.name:
             result.warnings.append("В GGUF не указано general.name; точное имя checkpoint не подтверждено.")
-        if not result.source_repo_url and not result.source_url:
+        if not result.source_repo_url and not result.source_url and not result.converted_repo_url:
             result.warnings.append(
                 "В метаданных нет ссылки на исходный checkpoint; происхождение нужно подтвердить отдельно."
             )
