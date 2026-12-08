@@ -410,6 +410,9 @@ class ExperimentWorkbench(tk.Tk):
         self._button(
             gguf_row, "Прочитать метаданные GGUF", self.inspect_gguf, primary=True
         ).pack(side="left", padx=8)
+        self._button(
+            gguf_row, "SHA-256 (читает весь файл)", self.calculate_gguf_sha256
+        ).pack(side="left", padx=8)
 
         self.model_details = tk.Text(
             self.body, height=18, bg=PANEL, fg=TEXT, insertbackground=TEXT,
@@ -1066,12 +1069,56 @@ class ExperimentWorkbench(tk.Tk):
             self.events.write("gguf_file_selected", {"path": selected})
 
     def inspect_gguf(self) -> None:
+        if self.is_busy:
+            return
         path = self.gguf_path.get().strip()
         if not path:
             messagebox.showinfo("GGUF не выбран", "Сначала укажи файл GGUF.")
             return
-
         inspection = inspect_gguf_file(path, calculate_sha256=False)
+        self._display_gguf_inspection(inspection)
+
+    def calculate_gguf_sha256(self) -> None:
+        if self.is_busy:
+            return
+        path = self.gguf_path.get().strip()
+        if not path:
+            messagebox.showinfo("GGUF не выбран", "Сначала укажи файл GGUF.")
+            return
+        try:
+            file_size_gb = Path(path).stat().st_size / (1024**3)
+        except OSError as exc:
+            messagebox.showwarning("GGUF недоступен", str(exc))
+            return
+        confirmed = messagebox.askyesno(
+            "Полный SHA-256",
+            f"Будет последовательно прочитан весь GGUF-файл ({file_size_gb:.2f} GiB). "
+            "Это может занять время и создать нагрузку на диск, но не загружает веса "
+            "в RAM или VRAM. Продолжить?",
+        )
+        if not confirmed:
+            return
+        self._set_busy(True, "Вычисляю SHA-256 GGUF. Читаю файл последовательно…")
+        threading.Thread(
+            target=self._gguf_sha256_worker,
+            args=(path,),
+            daemon=True,
+        ).start()
+
+    def _gguf_sha256_worker(self, path: str) -> None:
+        inspection = inspect_gguf_file(path, calculate_sha256=True)
+        self._post_ui(self._finish_gguf_sha256, inspection)
+
+    def _finish_gguf_sha256(self, inspection: GGUFInspection) -> None:
+        message = (
+            "SHA-256 GGUF рассчитан."
+            if inspection.valid and inspection.sha256
+            else "Не удалось рассчитать SHA-256 GGUF."
+        )
+        self._set_busy(False, message, success=inspection.valid and inspection.sha256 is not None)
+        self._display_gguf_inspection(inspection)
+
+    def _display_gguf_inspection(self, inspection: GGUFInspection) -> None:
         self.last_gguf_inspection = inspection
         self.events.write(
             "gguf_inspected",
@@ -1082,6 +1129,7 @@ class ExperimentWorkbench(tk.Tk):
                 "tensor_count": inspection.tensor_count,
                 "file_size_bytes": inspection.file_size_bytes,
                 "sha256_calculated": inspection.sha256 is not None,
+                "sha256": inspection.sha256,
             },
         )
 
@@ -1131,7 +1179,7 @@ class ExperimentWorkbench(tk.Tk):
         ]
         report.extend(f"ОШИБКА: {item}" for item in inspection.errors)
         report.extend(f"ПРЕДУПРЕЖДЕНИЕ: {item}" for item in inspection.warnings)
-        report_text = "\n".join(report)
+        report_text = "\\n".join(report)
 
         if self.page == "model" and hasattr(self, "model_details"):
             self.model_details.configure(state="normal")
