@@ -17,6 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 from experiment_workbench import __version__
 from experiment_workbench.core.engine_manager import EngineManager
 from experiment_workbench.core.event_log import EventLog
+from experiment_workbench.core.gguf_inspector import GGUFInspection, inspect_gguf_file
 from experiment_workbench.core.model_inspector import ModelInspection, inspect_model_directory
 from experiment_workbench.core.paths import app_data_dir, resource_path
 from experiment_workbench.core.process import hidden_process_options
@@ -62,6 +63,7 @@ class ExperimentWorkbench(tk.Tk):
         self.events = EventLog()
         self.engine = EngineManager()
         self.model_path = tk.StringVar(value=self.settings.get("model_path", ""))
+        self.gguf_path = tk.StringVar(value=self.settings.get("gguf_path", ""))
         selected_scenario_set = self.settings.get("scenario_set", "balanced_v2")
         if selected_scenario_set not in SCENARIO_SET_OPTIONS:
             selected_scenario_set = "balanced_v2"
@@ -84,6 +86,7 @@ class ExperimentWorkbench(tk.Tk):
         }
         self.log_lines: list[str] = []
         self.last_inspection: ModelInspection | None = None
+        self.last_gguf_inspection: GGUFInspection | None = None
         self.page = "overview"
         self._setup_style()
         self._build_shell()
@@ -367,22 +370,47 @@ class ExperimentWorkbench(tk.Tk):
 
     def _page_model(self) -> None:
         card = self._card(
-            self.body, "Локальная модель",
-            "Для первого этапа используем каталог Hugging Face Transformers. "
-            "Поддержка GGUF не входит в текущий план.",
+            self.body, "Паспорта локальных моделей",
+            "Два независимых инспектора: каталог Hugging Face для экспериментов Workbench "
+            "и отдельный GGUF-файл для определения профиля production-модели. "
+            "Оба режима читают метаданные; веса не загружаются и не изменяются.",
         )
         card.pack(fill="x")
+
+        tk.Label(
+            card, text="Hugging Face Transformers — каталог модели",
+            bg=PANEL, fg=TEXT, font=("Segoe UI Semibold", 9),
+        ).pack(anchor="w", padx=18, pady=(12, 0))
         entry = tk.Entry(
             card, textvariable=self.model_path, bg="#17131d", fg=TEXT,
             insertbackground=TEXT, relief="flat",
         )
-        entry.pack(fill="x", padx=18, pady=10, ipady=9)
+        entry.pack(fill="x", padx=18, pady=8, ipady=8)
         row = tk.Frame(card, bg=PANEL)
-        row.pack(fill="x", padx=18, pady=(0, 14))
-        self._button(row, "Обзор…", self.choose_model).pack(side="left")
-        self._button(row, "Проверить модель", self.inspect_model, primary=True).pack(
+        row.pack(fill="x", padx=18, pady=(0, 12))
+        self._button(row, "Выбрать папку…", self.choose_model).pack(side="left")
+        self._button(row, "Проверить HF", self.inspect_model, primary=True).pack(
             side="left", padx=8
         )
+
+        tk.Frame(card, bg=PANEL_ALT, height=1).pack(fill="x", padx=18, pady=2)
+
+        tk.Label(
+            card, text="GGUF — только паспорт файла, без загрузки модели",
+            bg=PANEL, fg=TEXT, font=("Segoe UI Semibold", 9),
+        ).pack(anchor="w", padx=18, pady=(10, 0))
+        gguf_entry = tk.Entry(
+            card, textvariable=self.gguf_path, bg="#17131d", fg=TEXT,
+            insertbackground=TEXT, relief="flat",
+        )
+        gguf_entry.pack(fill="x", padx=18, pady=8, ipady=8)
+        gguf_row = tk.Frame(card, bg=PANEL)
+        gguf_row.pack(fill="x", padx=18, pady=(0, 14))
+        self._button(gguf_row, "Выбрать GGUF…", self.choose_gguf).pack(side="left")
+        self._button(
+            gguf_row, "Прочитать метаданные GGUF", self.inspect_gguf, primary=True
+        ).pack(side="left", padx=8)
+
         self.model_details = tk.Text(
             self.body, height=18, bg=PANEL, fg=TEXT, insertbackground=TEXT,
             relief="flat", wrap="word", padx=14, pady=12, font=("Consolas", 9),
@@ -390,9 +418,11 @@ class ExperimentWorkbench(tk.Tk):
         self.model_details.pack(fill="both", expand=True, pady=(14, 0))
         self.model_details.insert(
             "1.0",
-            "Выбери папку модели и нажми «Проверить модель».\n\n"
-            "Инспектор читает только метаданные и список файлов. "
-            "Он не изменяет и не загружает модель в память.",
+            "Выбери каталог HF или отдельный GGUF-файл и нажми соответствующую кнопку.\n\n"
+            "GGUF-инспектор читает заголовок, метаданные и описания тензоров; "
+            "он не читает сами веса, не запускает inference и не считает полный SHA-256.\n\n"
+            "Важно: паспорт GGUF не доказывает происхождение checkpoint или качество модели "
+            "и пока не делает GGUF доступным для MOT-EXP1 в Workbench.",
         )
         self.model_details.configure(state="disabled")
 
@@ -1021,6 +1051,96 @@ class ExperimentWorkbench(tk.Tk):
                 self.show_page("overview")
             elif self.page == "model":
                 self.show_page("model")
+
+    def choose_gguf(self) -> None:
+        selected = filedialog.askopenfilename(
+            title="Выбери файл GGUF",
+            filetypes=[("Модели GGUF", "*.gguf"), ("Все файлы", "*.*")],
+        )
+        if selected:
+            self.gguf_path.set(selected)
+            self.settings["gguf_path"] = selected
+            self.settings_store.save(self.settings)
+            self.last_gguf_inspection = None
+            self.status_var.set("GGUF-файл выбран. Прочитай его метаданные.")
+            self.events.write("gguf_file_selected", {"path": selected})
+
+    def inspect_gguf(self) -> None:
+        path = self.gguf_path.get().strip()
+        if not path:
+            messagebox.showinfo("GGUF не выбран", "Сначала укажи файл GGUF.")
+            return
+
+        inspection = inspect_gguf_file(path, calculate_sha256=False)
+        self.last_gguf_inspection = inspection
+        self.events.write(
+            "gguf_inspected",
+            {
+                "valid": inspection.valid,
+                "architecture": inspection.architecture,
+                "file_type": inspection.file_type_label,
+                "tensor_count": inspection.tensor_count,
+                "file_size_bytes": inspection.file_size_bytes,
+                "sha256_calculated": inspection.sha256 is not None,
+            },
+        )
+
+        tensor_types = ", ".join(
+            f"{name}: {count}" for name, count in inspection.tensor_type_counts.items()
+        ) or "не определены"
+        report = [
+            f"Файл: {inspection.path}",
+            f"Результат: {'GGUF ПРОЧИТАН' if inspection.valid else 'ОШИБКА ЧТЕНИЯ'}",
+            f"Размер файла: {inspection.file_size_gb:.3f} GiB ({inspection.file_size_bytes} bytes)",
+            f"Версия GGUF: {inspection.version}",
+            f"Порядок байтов: {inspection.byte_order}",
+            f"Архитектура: {inspection.architecture}",
+            f"Имя модели в метаданных: {inspection.name}",
+            f"Базовое имя: {inspection.basename}",
+            f"Размерная метка: {inspection.size_label}",
+            f"File type: {inspection.file_type_label} ({inspection.file_type})",
+            f"Quantization version: {inspection.quantization_version}",
+            f"Блоков: {inspection.block_count}",
+            f"Embedding length: {inspection.embedding_length}",
+            f"Context length: {inspection.context_length}",
+            f"Vocab size: {inspection.vocab_size}",
+            f"Attention heads: {inspection.attention_head_count}",
+            f"KV heads: {inspection.attention_head_count_kv}",
+            f"Тензоров: {inspection.tensor_count}",
+            f"Типы тензоров: {tensor_types}",
+            f"Tokenizer model: {inspection.tokenizer_model}",
+            f"Tokenizer pre: {inspection.tokenizer_pre}",
+            f"Chat template: {'есть' if inspection.chat_template_present else 'нет'} "
+            f"({inspection.chat_template_length} символов)",
+            f"Источник checkpoint: {inspection.source_repo_url or inspection.source_url}",
+            f"URL модели: {inspection.model_url}",
+            f"Fine-tune metadata: {inspection.finetune}",
+            f"License metadata: {inspection.license_name or inspection.license}",
+            f"Split: {inspection.split_number}/{inspection.split_count}",
+            f"SHA-256: {inspection.sha256 or 'не вычислялся'}",
+            "",
+            "Ограничение: эти метаданные не подтверждают фактическое происхождение, "
+            "Base/Instruct-статус или адаптацию модели. Их нужно сопоставить с источником "
+            "конверсии и контрольной суммой.",
+            "GGUF-паспорт не загружает модель и не разрешает запуск MOT-EXP1: "
+            "текущий capture worker по-прежнему ожидает HF Transformers.",
+            "",
+        ]
+        report.extend(f"ОШИБКА: {item}" for item in inspection.errors)
+        report.extend(f"ПРЕДУПРЕЖДЕНИЕ: {item}" for item in inspection.warnings)
+        report_text = "\n".join(report)
+
+        if self.page == "model" and hasattr(self, "model_details"):
+            self.model_details.configure(state="normal")
+            self.model_details.delete("1.0", "end")
+            self.model_details.insert("1.0", report_text)
+            self.model_details.configure(state="disabled")
+
+        if inspection.valid:
+            self.status_var.set("Метаданные GGUF прочитаны. Веса модели не загружались.")
+        else:
+            self.status_var.set("Не удалось прочитать GGUF.")
+            messagebox.showwarning("Проверка GGUF", report_text)
 
     def inspect_model(self) -> None:
         path = self.model_path.get().strip()
