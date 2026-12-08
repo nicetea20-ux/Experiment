@@ -73,6 +73,7 @@ GGUF inspector должен:
 
 - `general.file_type` и его известная метка;
 - `general.quantization_version`;
+- `general.alignment` (default GGUF alignment is 32 bytes when metadata is absent);
 - количество тензоров;
 - histogram фактических tensor type codes (например Q4_K, Q5_K, Q6_K, F16 и т.п.).
 
@@ -108,7 +109,7 @@ GGUF inspector должен:
 - того, что состояние или Control Vector переносимы из Transformers;
 - того, что модель способна к автономной внутренней активности или сознанию.
 
-Нужно связать паспорт с внешней карточкой/репозиторием конвертации, release notes, hashes исходных файлов и конкретным llama.cpp binary.
+Нужно связать паспорт с внешней карточкой/репозиторием исходного checkpoint, отдельным репозиторием конвертации, release notes, hashes исходных файлов и конкретным llama.cpp binary. `general.repo_url` — это репозиторий GGUF-артефакта, а `general.source.repo_url` / `general.base_model.*.repo_url` — ссылки на исходную модельную линию; эти значения нельзя взаимозаменять.
 
 ## 5. Первый прототип
 
