@@ -109,3 +109,14 @@ python -m experiment_workbench
 - [Формат результатов экспериментов](docs/EXPERIMENT_FORMAT.md)
 - [Дизайн расширенного факторного набора v2](docs/BENCHMARK_V2.md)
 - [Исследовательские этапы и методика](README.md#статус)
+
+
+## Связь с AI Girlfriend Next
+
+Experiment Workbench исследует внутренние представления и архитектурные механизмы; конечная система, для которой предназначены подтверждённые результаты, — **AI Girlfriend Next**. Workbench не является её копией и не заменяет её центральную модель.
+
+- [Исследовательский план постоянно работающей центральной модели](docs/CONTINUOUS_CENTRAL_MODEL_RESEARCH_PLAN.md) — канонический план поиска архитектуры постоянной латентной/рекуррентной активности, критерии отбора и этапы DYN-0…DYN-7.
+- [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20%D0%A6%D0%9D%D0%A1.md) — требования Runtime и продуктовые ограничения.
+- [AI Girlfriend Next — единый мастер-план внутренних состояний моделей](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_MASTER_PLAN_MODEL_STATES.md) — MOT-EXP, probing, причинные проверки и перенос артефактов.
+
+Вопрос архитектуры постоянной центральной модели и вопрос переноса конкретных activation artifacts связаны, но это разные исследовательские треки. Итоговые артефакты должны быть повторно проверены на точной модели и backend, выбранных для AI Girlfriend Next.
