@@ -1143,7 +1143,7 @@ class ExperimentWorkbench(tk.Tk):
         ) or "не определены"
         report = [
             f"Файл: {inspection.path}",
-            f"Результат: {'GGUF ПРОЧИТАН' if inspection.valid else 'ОШИБКА ЧТЕНИЯ'}",
+            f"Результат: {'ЗАГОЛОВОК И МЕТАДАННЫЕ ПРОЧИТАНЫ' if inspection.valid else 'ОШИБКА ЧТЕНИЯ'}",
             f"Размер файла: {inspection.file_size_gb:.3f} GiB ({inspection.file_size_bytes} bytes)",
             f"Версия GGUF: {inspection.version}",
             f"Порядок байтов: {inspection.byte_order}",
@@ -1179,8 +1179,8 @@ class ExperimentWorkbench(tk.Tk):
             "Ограничение: эти метаданные не подтверждают фактическое происхождение, "
             "Base/Instruct-статус или адаптацию модели. Их нужно сопоставить с источником "
             "конверсии и контрольной суммой.",
-            "GGUF-паспорт не загружает модель и не разрешает запуск MOT-EXP1: "
-            "текущий capture worker по-прежнему ожидает HF Transformers.",
+            "GGUF-паспорт не проверяет целостность tensor payload, не загружает модель "
+            "и не разрешает запуск MOT-EXP1: текущий capture worker по-прежнему ожидает HF Transformers.",
             "",
         ]
         report.extend(f"ОШИБКА: {item}" for item in inspection.errors)
