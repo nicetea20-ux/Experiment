@@ -20,7 +20,7 @@ def _metadata_u32(key: str, value: int) -> bytes:
 
 
 def _metadata_string_array(key: str, values: list[str]) -> bytes:
-    result = _gguf_string(key) + struct.pack("<IQ", 9, 8, len(values))
+    result = _gguf_string(key) + struct.pack("<IIQ", 9, 8, len(values))
     return result + b"".join(_gguf_string(value) for value in values)
 
 
