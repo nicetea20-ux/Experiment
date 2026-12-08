@@ -1,4 +1,4 @@
-name: Experiment — publish stable and DEV-6.1 prerelease
+name: Experiment — publish DEV-6.2A preview
 
 on:
   push:
@@ -26,43 +26,14 @@ concurrency:
 
 jobs:
   publish:
-    name: Build and publish ${{ matrix.channel }}
+    name: Build and publish preview
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - channel: stable
-            target_ref: main
-            tag: v0.1.0
-            title: Experiment Workbench v0.1.0
-            prerelease: "false"
-            notes: |
-              Stable release 0.1.0 from the main branch.
-
-              Includes the current Velvet Lab desktop application, local ML Engine setup, model inspection, activation capture and grouped activation analysis.
-
-              The ML Engine and model weights are installed or selected separately by the user. CUDA availability and model fit depend on the local machine.
-          - channel: prerelease
-            target_ref: dev-6-1-counterfactual-analysis
-            tag: v0.2.0-dev.1
-            title: Experiment Workbench v0.2.0-dev.1 — DEV-6.1
-            prerelease: "true"
-            notes: |
-              Pre-release build for DEV-6.1: paired counterfactual activation analysis.
-
-              Adds matched one-factor contrasts, within-domain pair alignment, cross-domain direction consistency, leave-one-domain-out cosine, domain sign-flip reference tests and BH-adjusted q-values. Pair-level scenario IDs and prompt hashes are retained for audit.
-
-              This is an experimental pre-release. Its analysis has not yet been validated against the maintainer's local activation run. Treat statistics as exploratory and do not infer causality or subjective experience from them. Existing activation runs remain read-only.
-
-              The ML Engine and model weights are installed or selected separately by the user.
-
     steps:
       - name: Checkout release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.target_ref }}
+          ref: dev-6-1-counterfactual-analysis
 
       - name: Record exact source commit
         shell: pwsh
@@ -112,12 +83,14 @@ jobs:
       - name: Package portable ZIP and checksum
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ matrix.tag }}
+          RELEASE_TAG: v0.2.0-dev.2
         run: |
           Copy-Item README.md dist/ExperimentWorkbench/README.md
           New-Item -ItemType Directory -Force -Path "dist/ExperimentWorkbench/docs" | Out-Null
           Copy-Item docs/WORKBENCH_PLAN.md dist/ExperimentWorkbench/docs/
           Copy-Item docs/EXPERIMENT_FORMAT.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/DEV_6_2_CROWD_ENVENT_PROTOCOL.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/CROWD_ENVENT_QUICKSTART.md dist/ExperimentWorkbench/docs/
           $zip = "dist/ExperimentWorkbench-Windows-x64-$env:RELEASE_TAG.zip"
           Compress-Archive -Path "dist/ExperimentWorkbench/*" -DestinationPath $zip -CompressionLevel Fastest -Force
           $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -128,11 +101,20 @@ jobs:
       - name: Publish GitHub release
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ matrix.tag }}
-          RELEASE_TITLE: ${{ matrix.title }}
-          RELEASE_NOTES: ${{ matrix.notes }}
-          RELEASE_PRERELEASE: ${{ matrix.prerelease }}
+          GH_TOKEN: \${{ github.token }}
+          RELEASE_TAG: v0.2.0-dev.2
+          RELEASE_TITLE: Experiment Workbench v0.2.0-dev.2 — DEV-6.2A preview
+          RELEASE_NOTES: |
+            Experimental Windows preview for DEV-6.2A: naturalistic validation on the crowd-enVENT human-event corpus.
+
+            Includes a local corpus importer/auditor, a dedicated activation capture worker that stores record IDs and source hashes inside NPZ, and a nested grouped regression analyzer with mean, prompt-emotion and lexical TF-IDF baselines.
+
+            This is a CLI preview. The new crowd-enVENT workflow is not yet connected to the Velvet Lab GUI. See docs/CROWD_ENVENT_QUICKSTART.md for the PowerShell steps.
+
+            The full 3,528-record capture and analysis have not yet been run on the maintainer's target machine. Code and synthetic-fixture tests pass Research CI; no real-corpus activation results are included.
+
+            This naturalistic dataset does not provide a complete matched-pair design for the project's four factors. It cannot establish subjective experience or consciousness. Existing MOT-EXP1 runs remain read-only.
+          RELEASE_PRERELEASE: "true"
         run: |
           $releaseArgs = @(
             "release", "create", $env:RELEASE_TAG,
@@ -140,13 +122,8 @@ jobs:
             "--repo", $env:GITHUB_REPOSITORY,
             "--title", $env:RELEASE_TITLE,
             "--notes", $env:RELEASE_NOTES,
-            "--target", $env:RELEASE_SOURCE_SHA
+            "--target", $env:RELEASE_SOURCE_SHA,
+            "--prerelease"
           )
-          if ($env:RELEASE_PRERELEASE -eq "true") {
-            $releaseArgs += "--prerelease"
-          } else {
-            $releaseArgs += "--latest"
-          }
-
           gh @releaseArgs
           if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed for $env:RELEASE_TAG." }
