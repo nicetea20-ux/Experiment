@@ -133,7 +133,6 @@ def test_inspector_rejects_unreasonable_metadata_count(tmp_path):
     assert any("слишком много" in error.lower() for error in result.errors)
 
 
-
 def _big_gguf_string(value: str) -> bytes:
     encoded = value.encode("utf-8")
     return struct.pack(">Q", len(encoded)) + encoded
