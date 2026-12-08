@@ -201,7 +201,7 @@ Experiment Workbench отвечает за исследование, воспр�
 
 ### DYN-1 — независимый поиск и реестр доказательств
 
-<badge>Завершён 8 декабря 2026</badge>
+**Статус: завершён 8 декабря 2026 года.**
 
 Первый ограниченный обзор, source audit и минимальные опровергающие тесты сохранены в [DYN1_PRELIMINARY_ARCHITECTURE_REVIEW.md](DYN1_PRELIMINARY_ARCHITECTURE_REVIEW.md).
 
