@@ -31,6 +31,7 @@ def _make_gguf(path):
             _metadata_string("general.name", "Qwen3 4B Q4 Ruadapt"),
             _metadata_u32("general.file_type", 15),
             _metadata_u32("general.quantization_version", 2),
+            _metadata_u32("general.alignment", 64),
             _metadata_u32("qwen3.block_count", 36),
             _metadata_u32("qwen3.embedding_length", 2560),
             _metadata_u32("qwen3.context_length", 32768),
@@ -54,7 +55,7 @@ def _make_gguf(path):
     )
     header = (
         b"GGUF"
-        + struct.pack("<IQQ", 3, 1, 19)
+        + struct.pack("<IQQ", 3, 1, 20)
         + metadata
         + tensor_info
     )
@@ -74,6 +75,7 @@ def test_inspector_reads_metadata_without_loading_tensor_payload(tmp_path):
     assert result.name == "Qwen3 4B Q4 Ruadapt"
     assert result.file_type == 15
     assert result.file_type_label == "MOSTLY_Q4_K_M"
+    assert result.alignment == 64
     assert result.block_count == 36
     assert result.embedding_length == 2560
     assert result.context_length == 32768
