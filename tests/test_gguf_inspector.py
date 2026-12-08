@@ -131,3 +131,75 @@ def test_inspector_rejects_unreasonable_metadata_count(tmp_path):
 
     assert result.valid is False
     assert any("слишком много" in error.lower() for error in result.errors)
+
+
+
+def _big_gguf_string(value: str) -> bytes:
+    encoded = value.encode("utf-8")
+    return struct.pack(">Q", len(encoded)) + encoded
+
+
+def test_inspector_accepts_big_endian_gguf(tmp_path):
+    model_path = tmp_path / "big-endian.gguf"
+    metadata = (
+        _big_gguf_string("general.architecture")
+        + struct.pack(">I", 8)
+        + _big_gguf_string("qwen3")
+    )
+    model_path.write_bytes(b"GGUF" + struct.pack(">IQQ", 3, 0, 1) + metadata)
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is True
+    assert result.byte_order == "big"
+    assert result.architecture == "qwen3"
+
+
+def test_inspector_skips_nested_metadata_arrays(tmp_path):
+    model_path = tmp_path / "nested-array.gguf"
+    architecture = _metadata_string("general.architecture", "qwen3")
+    nested_array = (
+        _gguf_string("general.tags")
+        + struct.pack("<IIQ", 9, 9, 1)
+        + struct.pack("<IIQ", 8, 1)
+        + _gguf_string("research")
+    )
+    model_path.write_bytes(
+        b"GGUF" + struct.pack("<IQQ", 3, 0, 2) + architecture + nested_array
+    )
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is True
+    assert result.architecture == "qwen3"
+
+
+def test_inspector_rejects_duplicate_metadata_keys(tmp_path):
+    model_path = tmp_path / "duplicate-metadata.gguf"
+    metadata = (
+        _metadata_string("general.architecture", "qwen3")
+        + _metadata_string("general.architecture", "llama")
+    )
+    model_path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, 2) + metadata)
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is False
+    assert any("дублирующийся ключ" in error.lower() for error in result.errors)
+
+
+def test_inspector_rejects_duplicate_tensor_names(tmp_path):
+    model_path = tmp_path / "duplicate-tensors.gguf"
+    metadata = _metadata_string("general.architecture", "qwen3")
+    tensor = (
+        _gguf_string("layer.weight")
+        + struct.pack("<IQQIQ", 1, 1, 1, 0, 0)
+    )
+    model_path.write_bytes(
+        b"GGUF" + struct.pack("<IQQ", 3, 2, 1) + metadata + tensor + tensor
+    )
+
+    result = inspect_gguf_file(model_path)
+
+    assert result.valid is False
+    assert any("дублирующееся имя тензора" in error.lower() for error in result.errors)
