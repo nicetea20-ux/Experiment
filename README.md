@@ -37,7 +37,7 @@
 
 Стабильный выпуск: **[Experiment Workbench v0.1.0](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.1.0)**.
 
-Предварительная сборка следующей версии: **[Experiment Workbench v0.2.0-dev.1 — DEV-6.1](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.2.0-dev.1)**. Это prerelease для проверки парного контрфактического анализа; не использовать как подтверждённый научный релиз до проверки на локальном наборе активаций.
+Предварительная сборка следующей версии: **[Experiment Workbench v0.2.0-dev.1 — DEV-6.1](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.2.0-dev.1)**. Это prerelease для проверки парного контрфактического анализа. Локальный запуск balanced_factorial_v2 выполнен, экспортированные summary и report просмотрены; прямой повторный аудит исходных NPZ/manifest, независимые человеческие перефразирования и контрольные проверки DEV-6.2 ещё не завершены. Не трактовать результаты как доказательство переживаний или причинности.
 
 Внутри:
 - ExperimentWorkbench.exe;
