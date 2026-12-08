@@ -117,6 +117,7 @@ Experiment Workbench исследует внутренние представл�
 
 - [Исследовательский план постоянно работающей центральной модели](docs/CONTINUOUS_CENTRAL_MODEL_RESEARCH_PLAN.md) — канонический план поиска архитектуры постоянной латентной/рекуррентной активности, критерии отбора и этапы DYN-0…DYN-7.
 - [Предварительный обзор DYN-1](docs/DYN1_PRELIMINARY_ARCHITECTURE_REVIEW.md) — первый shortlist, проверенные свойства RWKV-7/CTM/Ouro/CfC-CT-LLM, несовпадения с требованием автономной латентной деятельности и дешёвые тесты.
+- [Спецификация паспорта GGUF DYN-2](docs/DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md) — read-only идентификация GGUF без загрузки весов; кодовый прототип подготовлен в отдельной ветке `feat/gguf-model-fingerprint-20261208`.
 - [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20%D0%A6%D0%9D%D0%A1.md) — требования Runtime и продуктовые ограничения.
 - [AI Girlfriend Next — единый мастер-план внутренних состояний моделей](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_MASTER_PLAN_MODEL_STATES.md) — MOT-EXP, probing, причинные проверки и перенос артефактов.
 
