@@ -376,7 +376,7 @@ Tkinter выбран для первой версии как прагматич�
 | DEV-3 | Выполнено на целевой машине | Пользователь подтвердил PyTorch 2.11.0+cu128, Transformers 5.24.1, CUDA 12.8 и RTX 4060; остаётся проверка кнопки live-диагностики после обновления |
 | DEV-4 | Проверен на целевой машине | MOT-EXP0 успешно завершился на пользовательской Windows-машине 7 декабря 2026; результат сохранён отдельным run-каталогом |
 | DEV-5 | Проверен на целевой машине; расширенный набор ожидает запуска | MOT-EXP1 ранее успешно завершился на pilot; теперь доступны factorial_v2 (144) и balanced_factorial_v2 (192). Новый сбор balanced_factorial_v2 на пользовательской машине ещё не подтверждён |
-| DEV-6 | В работе | Анализ balanced_factorial_v2 и provenance-аудит завершены. Для DEV-6.2A добавлены importer/audit и отдельный capture worker с record IDs, source hashes и fold IDs внутри NPZ; 10 unit-тестов прошли GitHub Research CI. Полный capture на Windows/GPU, регрессионный analyzer и GUI-интеграция ещё впереди. |
+| DEV-6 | В работе | Анализ balanced_factorial_v2 и provenance-аудит завершены. Для DEV-6.2A добавлены importer/audit, отдельный capture worker с record IDs внутри NPZ и nested grouped regression analyzer с тремя baseline; 13 unit-тестов прошли GitHub Research CI. Полный capture/анализ на пользовательской модели, label-permutation, reader agreement и GUI-интеграция ещё впереди. |
 | DEV-7–10 | Запланированы | Следующие итерации |
 
 **Правило проекта:** перед каждой следующей крупной реализацией сверяться с этим планом, обновлять статусы по фактическому состоянию и не отмечать этап завершённым до прохождения его критериев приёмки.
@@ -400,7 +400,7 @@ Tkinter выбран для первой версии как прагматич�
 
 ### DEV-6.2: независимая подтверждающая проверка — следующий этап
 
-**Статус:** в подготовке. Первый подэтап DEV-6.2A описан отдельным протоколом; сбор активаций и анализ crowd-enVENT ещё не запускались.
+**Статус:** программный конвейер DEV-6.2A реализован и проверен на синтетическом fixture через CI; реальный сбор активаций и анализ полного crowd-enVENT на пользовательской модели ещё не запускались.
 
 #### DEV-6.2A — проверка на человеческих описаниях событий
 
@@ -416,6 +416,7 @@ Tkinter выбран для первой версии как прагматич�
 - Вторая, читательская разметка используется отдельно: сначала рассчитывается межаннотаторское согласие, затем среднее пяти читателей сравнивается с оценкой автора и предсказанием модели.
 - Добавлен `worker/crowd_envent_dataset.py`: он проверяет контрольные суммы и структуру архива, строит транзитивные author/text-компоненты, назначает детерминированные group-balanced folds и подготавливает локальные файлы без participant IDs и демографии. На переданном архиве локально получены 3 528 основных записей, 1 278 компонент и fold sizes 706/706/706/705/705; пять unit-тестов проходят Research CI. Исходные тексты остаются только в локальном `prepared_records.tsv`.
 - Добавлен отдельный `worker/capture_crowd_envent.py`: предварительно сверяет prepared records с manifest, собирает last-token hidden states без обрезания текста и сохраняет `hidden_states`, `record_ids`, `source_text_sha256` и `fold_ids` в NPZ. После сохранения NPZ повторно открывается и проверяется на соответствие IDs/hash/fold. Ещё пять unit-тестов проходят Research CI. Полный capture на локальной модели и GPU не выполнялся; worker пока не подключён к GUI.
+- Добавлен `worker/analyze_crowd_envent.py`: nested grouped ridge regression для семи целей, five-fold outer split и three-fold inner selection, last Transformer block как заранее закреплённый основной слой, остальные слои как exploratory profile; сравнения со средним train baseline, prompt-emotion baseline и hashed word/character TF-IDF baseline. Пишутся OOF predictions, метрики, summary и отчёт. 13 unit-тестов, включая end-to-end synthetic fixture, прошли Research CI: [run 48026008964](https://github.com/nicetea20-ux/Experiment/actions/runs/48026008964). Реальный capture/analysis ещё не выполнялся; label permutation, множественная коррекция и читательское согласие остаются открытыми задачами.
 - Результат DEV-6.2A проверяет перенос на человеческие описания, но не создаёт matched pairs и не обеспечивает независимое изменение наших четырёх факторов.
 
 #### DEV-6.2B — контролируемые человеческие формулировки и новые task families
