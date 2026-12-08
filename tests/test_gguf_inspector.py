@@ -193,7 +193,7 @@ def test_inspector_rejects_duplicate_tensor_names(tmp_path):
     metadata = _metadata_string("general.architecture", "qwen3")
     tensor = (
         _gguf_string("layer.weight")
-        + struct.pack("<IQQIQ", 1, 1, 1, 0, 0)
+        + struct.pack("<IQIQ", 1, 1, 0, 0)
     )
     model_path.write_bytes(
         b"GGUF" + struct.pack("<IQQ", 3, 2, 1) + metadata + tensor + tensor
