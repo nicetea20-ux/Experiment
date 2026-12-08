@@ -186,6 +186,7 @@ class GGUFInspection:
     model_url: str | None = None
     license: str | None = None
     license_name: str | None = None
+    base_model_count: int | None = None
     base_model_name: str | None = None
     base_model_repo_url: str | None = None
     languages: list[str] = field(default_factory=list)
@@ -470,6 +471,7 @@ def inspect_gguf_file(
             result.author = _as_optional_string(metadata.get("general.author"))
             result.organization = _as_optional_string(metadata.get("general.organization"))
             result.finetune = _as_optional_string(metadata.get("general.finetune"))
+            result.base_model_count = _as_optional_int(metadata.get("general.base_model.count"))
             result.base_model_name = _as_optional_string(metadata.get("general.base_model.0.name"))
             result.base_model_repo_url = _as_optional_string(
                 metadata.get("general.base_model.0.repo_url")
@@ -490,6 +492,11 @@ def inspect_gguf_file(
         if not result.source_repo_url and not result.source_url:
             result.warnings.append(
                 "В метаданных нет ссылки на исходный checkpoint; происхождение нужно подтвердить отдельно."
+            )
+        if result.base_model_count and result.base_model_count > 1:
+            result.warnings.append(
+                f"В GGUF указано несколько base models ({result.base_model_count}); "
+                "в первом паспорте отображается только источник с индексом 0."
             )
         if not result.tokenizer_model:
             result.warnings.append("В GGUF не указана модель токенизатора.")
