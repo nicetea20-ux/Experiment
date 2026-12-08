@@ -269,7 +269,9 @@ class _GGUFReader:
         fmt, _ = item
         return self._unpack(fmt)
 
-    def skip_value(self, value_type: int) -> None:
+    def skip_value(self, value_type: int, *, depth: int = 0) -> None:
+        if depth > 16:
+            raise ValueError("Слишком глубокая вложенность массивов GGUF (лимит 16).")
         if value_type == _STRING:
             self.skip_string()
             return
@@ -289,7 +291,7 @@ class _GGUFReader:
                 return
             if element_type == _ARRAY:
                 for _ in range(count):
-                    self.skip_value(_ARRAY)
+                    self.skip_value(_ARRAY, depth=depth + 1)
                 return
             raise ValueError(f"Неизвестный тип массива GGUF: {element_type}.")
         item = _SCALAR_FORMATS.get(value_type)
@@ -347,15 +349,14 @@ def inspect_gguf_file(
     can take noticeable time on a SATA drive.
     """
     path = Path(model_path).expanduser()
-    if not path.is_file():
-        return GGUFInspection(
-            path=str(path),
-            valid=False,
-            file_size_bytes=0,
-            errors=["Указанный файл не существует или не является файлом."],
-        )
-
     try:
+        if not path.is_file():
+            return GGUFInspection(
+                path=str(path),
+                valid=False,
+                file_size_bytes=0,
+                errors=["Указанный файл не существует или не является файлом."],
+            )
         file_size = path.stat().st_size
     except OSError as exc:
         return GGUFInspection(
@@ -364,7 +365,15 @@ def inspect_gguf_file(
             file_size_bytes=0,
             errors=[f"Не удалось получить сведения о файле: {exc}"],
         )
-    result = GGUFInspection(path=str(path.resolve()), valid=False, file_size_bytes=file_size)
+        resolved_path = str(path.resolve())
+    except (OSError, RuntimeError) as exc:
+        return GGUFInspection(
+            path=str(path),
+            valid=False,
+            file_size_bytes=0,
+            errors=[f"Не удалось получить путь к файлу: {exc}"],
+        )
+    result = GGUFInspection(path=resolved_path, valid=False, file_size_bytes=file_size)
 
     try:
         with path.open("rb") as stream:
