@@ -172,6 +172,7 @@ class GGUFInspection:
     file_type: int | None = None
     file_type_label: str | None = None
     quantization_version: int | None = None
+    alignment: int = 32
     block_count: int | None = None
     embedding_length: int | None = None
     context_length: int | None = None
@@ -282,11 +283,15 @@ class _GGUFReader:
                     self.skip_string()
                 return
             item = _SCALAR_FORMATS.get(element_type)
-            if item is None:
-                raise ValueError(f"Неизвестный тип массива GGUF: {element_type}.")
-            _, width = item
-            self.skip(count * width)
-            return
+            if item is not None:
+                _, width = item
+                self.skip(count * width)
+                return
+            if element_type == _ARRAY:
+                for _ in range(count):
+                    self.skip_value(_ARRAY)
+                return
+            raise ValueError(f"Неизвестный тип массива GGUF: {element_type}.")
         item = _SCALAR_FORMATS.get(value_type)
         if item is None:
             raise ValueError(f"Неизвестный тип значения GGUF: {value_type}.")
@@ -437,6 +442,13 @@ def inspect_gguf_file(
             result.quantization_version = _as_optional_int(
                 metadata.get("general.quantization_version")
             )
+            alignment = _as_optional_int(metadata.get("general.alignment"))
+            if alignment is not None:
+                result.alignment = alignment
+                if alignment <= 0 or alignment & (alignment - 1):
+                    result.warnings.append(
+                        "general.alignment имеет некорректное значение; ожидалась степень двойки."
+                    )
             prefix = f"{result.architecture}." if result.architecture else ""
             result.block_count = _as_optional_int(metadata.get(prefix + "block_count"))
             result.embedding_length = _as_optional_int(
