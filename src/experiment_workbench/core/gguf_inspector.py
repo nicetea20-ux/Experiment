@@ -398,8 +398,14 @@ def inspect_gguf_file(
             result.metadata_kv_count = metadata_count
 
             metadata: dict[str, Any] = {}
+            metadata_keys: set[str] = set()
             for _ in range(metadata_count):
                 key = reader.read_string()
+                if "\\x00" in key:
+                    raise ValueError("Ключ metadata GGUF содержит NUL byte.")
+                if key in metadata_keys:
+                    raise ValueError(f"Дублирующийся ключ metadata GGUF: {key}.")
+                metadata_keys.add(key)
                 value_type = reader._unpack("I")
                 keep = (
                     key in _KEEP_KEYS
@@ -418,8 +424,14 @@ def inspect_gguf_file(
                     reader.skip_value(value_type)
 
             tensor_types: Counter[str] = Counter()
+            tensor_names: set[str] = set()
             for _ in range(tensor_count):
-                reader.skip_string()  # tensor name
+                tensor_name = reader.read_string()
+                if "\\x00" in tensor_name:
+                    raise ValueError("Имя тензора GGUF содержит NUL byte.")
+                if tensor_name in tensor_names:
+                    raise ValueError(f"Дублирующееся имя тензора GGUF: {tensor_name}.")
+                tensor_names.add(tensor_name)
                 dimensions = reader._unpack("I")
                 if dimensions > 4:
                     raise ValueError(f"Недопустимое число измерений тензора: {dimensions}.")
