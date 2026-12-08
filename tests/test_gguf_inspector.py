@@ -161,7 +161,7 @@ def test_inspector_skips_nested_metadata_arrays(tmp_path):
     nested_array = (
         _gguf_string("general.tags")
         + struct.pack("<IIQ", 9, 9, 1)
-        + struct.pack("<IIQ", 8, 1)
+        + struct.pack("<IQ", 8, 1)
         + _gguf_string("research")
     )
     model_path.write_bytes(
