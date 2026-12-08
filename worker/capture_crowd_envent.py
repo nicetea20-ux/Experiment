@@ -107,6 +107,40 @@ def load_prepared_records(dataset_dir: Path) -> tuple[list[dict[str, Any]], dict
     return records, hashes
 
 
+def verify_activation_bundle(
+    npz_path: Path, records: list[dict[str, Any]],
+) -> dict[str, bool]:
+    """Reopen the NPZ and verify row IDs, text hashes, folds and shape."""
+    expected_ids = np.asarray([row["record_id"] for row in records], dtype=str)
+    expected_hashes = np.asarray(
+        [row["source_text_sha256"] for row in records], dtype="U64"
+    )
+    expected_folds = np.asarray([row["fold_id"] for row in records], dtype=np.int16)
+    with np.load(npz_path, allow_pickle=False) as archive:
+        required = {"hidden_states", "record_ids", "source_text_sha256", "fold_ids"}
+        if set(archive.files) != required:
+            raise ValueError(f"NPZ arrays differ from expected schema: {archive.files}")
+        hidden_states = archive["hidden_states"]
+        record_ids = archive["record_ids"]
+        text_hashes = archive["source_text_sha256"]
+        fold_ids = archive["fold_ids"]
+        if hidden_states.ndim != 3 or hidden_states.shape[0] != len(records):
+            raise ValueError("NPZ hidden_states shape does not match prepared record count")
+        if not np.array_equal(record_ids, expected_ids):
+            raise ValueError("NPZ record_ids do not match prepared record order")
+        if not np.array_equal(text_hashes, expected_hashes):
+            raise ValueError("NPZ source text hashes do not match prepared record order")
+        if not np.array_equal(fold_ids, expected_folds):
+            raise ValueError("NPZ fold IDs do not match prepared record order")
+        if not np.isfinite(hidden_states).all():
+            raise ValueError("NPZ hidden_states contains NaN or infinite values")
+    return {
+        "record_id_order_matches_manifest": True,
+        "source_hash_order_matches_manifest": True,
+        "fold_order_matches_manifest": True,
+    }
+
+
 def _capture(
     model_path: Path,
     records: list[dict[str, Any]],
@@ -226,6 +260,7 @@ def _capture(
         source_text_sha256=text_hashes,
         fold_ids=fold_ids,
     )
+    alignment_checks = verify_activation_bundle(activation_temp, records)
     manifest_temp.write_text(
         json.dumps(capture_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -242,8 +277,7 @@ def _capture(
         "npz_arrays": [
             "hidden_states", "record_ids", "source_text_sha256", "fold_ids"
         ],
-        "record_id_order_matches_manifest": True,
-        "source_hash_order_matches_manifest": True,
+        **alignment_checks,
         "source_hashes": source_hashes,
         "device": device,
         "gpu_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
@@ -254,9 +288,8 @@ def _capture(
         "token_count_max": max(row["token_count"] for row in capture_manifest),
         "elapsed_seconds": round(time.monotonic() - started, 2),
         "activation_file": activation_path.name,
-        "activation_bytes": 0,
+        "activation_bytes": activation_temp.stat().st_size,
     }
-    summary["activation_bytes"] = (output_dir / "activations.tmp.npz").stat().st_size
     summary_temp.write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
