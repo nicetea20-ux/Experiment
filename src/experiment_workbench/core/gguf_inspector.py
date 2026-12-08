@@ -242,7 +242,7 @@ class _GGUFReader:
             raise ValueError(
                 f"Строка GGUF слишком велика ({length} байт; лимит {_MAX_STRING_BYTES})."
             )
-        return self._read_exact(length).decode("utf-8", errors="replace")
+        return self._read_exact(length).decode("utf-8")
 
     def skip_string(self) -> None:
         length = self._unpack("Q")
