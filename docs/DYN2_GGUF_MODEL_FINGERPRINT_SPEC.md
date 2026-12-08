@@ -13,7 +13,7 @@ AI Girlfriend Next сейчас использует GGUF через llama.cpp. 
 - размер и основные гиперпараметры;
 - фактический тип квантования по метаданным и типам тензоров;
 - tokenizer metadata и наличие chat template;
-- ссылки на исходный/base checkpoint, если они записаны в GGUF;
+- ссылки на исходный/base checkpoint и отдельную ссылку на репозиторий конвертированного GGUF, если они записаны в метаданных;
 - fine-tune / language / license metadata, если они присутствуют;
 - точный размер и SHA-256 файла;
 - split/shard layout, если модель состоит из нескольких GGUF-файлов.
@@ -46,7 +46,9 @@ GGUF inspector должен:
 - `general.version`
 - `general.finetune`
 - `general.source.url`
-- `general.source.repo_url`
+- `general.source.repo_url` — исходная модель/checkpoint
+- `general.repo_url` — репозиторий конвертированного GGUF-артефакта
+- `general.quantized_by` — инструмент/автор квантования, если указано
 - `general.base_model.count`
 - `general.base_model.{id}.name/repo_url` (в первой реализации — base model id 0)
 - `general.url`
