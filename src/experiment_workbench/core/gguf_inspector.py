@@ -115,6 +115,11 @@ _KEEP_KEYS = {
     "general.alignment",
     "general.source.url",
     "general.source.repo_url",
+    "general.base_model.count",
+    "general.base_model.0.name",
+    "general.base_model.0.repo_url",
+    "general.languages",
+    "general.tags",
     "general.url",
     "general.license",
     "general.license.name",
@@ -181,6 +186,9 @@ class GGUFInspection:
     model_url: str | None = None
     license: str | None = None
     license_name: str | None = None
+    base_model_name: str | None = None
+    base_model_repo_url: str | None = None
+    languages: list[str] = field(default_factory=list)
     author: str | None = None
     organization: str | None = None
     finetune: str | None = None
@@ -280,6 +288,26 @@ class _GGUFReader:
         _, width = item
         self.skip(width)
 
+    def read_string_array(self, *, max_items: int = 32) -> tuple[list[str], int]:
+        element_type = self._unpack("I")
+        count = self._unpack("Q")
+        if count > _MAX_ARRAY_ITEMS:
+            raise ValueError(f"Массив GGUF слишком велик: {count} элементов.")
+        if element_type != _STRING:
+            item = _SCALAR_FORMATS.get(element_type)
+            if item is None:
+                raise ValueError(f"Неизвестный тип массива GGUF: {element_type}.")
+            _, width = item
+            self.skip(count * width)
+            return [], count
+        values: list[str] = []
+        for index in range(count):
+            if index < max_items:
+                values.append(self.read_string())
+            else:
+                self.skip_string()
+        return values, count
+
     def read_array_count(self) -> int:
         element_type = self._unpack("I")
         count = self._unpack("Q")
@@ -317,7 +345,15 @@ def inspect_gguf_file(
             errors=["Указанный файл не существует или не является файлом."],
         )
 
-    file_size = path.stat().st_size
+    try:
+        file_size = path.stat().st_size
+    except OSError as exc:
+        return GGUFInspection(
+            path=str(path),
+            valid=False,
+            file_size_bytes=0,
+            errors=[f"Не удалось получить сведения о файле: {exc}"],
+        )
     result = GGUFInspection(path=str(path.resolve()), valid=False, file_size_bytes=file_size)
 
     try:
@@ -355,10 +391,17 @@ def inspect_gguf_file(
             for _ in range(metadata_count):
                 key = reader.read_string()
                 value_type = reader._unpack("I")
-                keep = key in _KEEP_KEYS or key.endswith(_KEEP_SUFFIXES)
+                keep = (
+                    key in _KEEP_KEYS
+                    or key.endswith(_KEEP_SUFFIXES)
+                    or key.startswith("general.base_model.")
+                )
 
                 if key == "tokenizer.ggml.tokens" and value_type == _ARRAY:
                     metadata[key] = {"array_count": reader.read_array_count()}
+                elif key == "general.languages" and value_type == _ARRAY:
+                    values, count = reader.read_string_array(max_items=32)
+                    metadata[key] = {"values": values, "array_count": count}
                 elif keep and value_type != _ARRAY:
                     metadata[key] = reader.read_scalar(value_type)
                 else:
@@ -427,6 +470,15 @@ def inspect_gguf_file(
             result.author = _as_optional_string(metadata.get("general.author"))
             result.organization = _as_optional_string(metadata.get("general.organization"))
             result.finetune = _as_optional_string(metadata.get("general.finetune"))
+            result.base_model_name = _as_optional_string(metadata.get("general.base_model.0.name"))
+            result.base_model_repo_url = _as_optional_string(
+                metadata.get("general.base_model.0.repo_url")
+            )
+            language_info = metadata.get("general.languages")
+            if isinstance(language_info, dict):
+                result.languages = [
+                    str(value) for value in language_info.get("values", [])
+                ]
             result.split_number = _as_optional_int(metadata.get("split.no"))
             result.split_count = _as_optional_int(metadata.get("split.count"))
             result.tensor_type_counts = dict(tensor_types.most_common())
