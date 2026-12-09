@@ -1,13 +1,13 @@
 # Исследовательский план: постоянно работающая центральная нейронная модель
 
-**Обязательное руководство для ИИ-ассистента:** [AI_Girlfriend_Next/Skills.md](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Skills.md) — общий operational guide двух репозиториев и порядок чтения исследовательских документов.
+**Обязательное руководство для ИИ-ассистента:** [AI_Girlfriend_Next/Skills.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/Skills.md) — общий operational guide двух репозиториев и порядок чтения исследовательских документов.
 
 **Дата:** 8 декабря 2026 года  
 **Статус:** согласованное направление исследования; архитектура, модель и реализация НЕ утверждены  
 **Проект-получатель:** AI Girlfriend Next  
 **Лаборатория:** Experiment Workbench  
 **Целевая локальная конфигурация:** Windows 10, RTX 4060 8 GB VRAM, RAM 16 GB, Intel Core i5  
-**Связанный архитектурный документ:** [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20ЦНС.md)
+**Связанный архитектурный документ:** [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20ЦНС.md)
 
 ---
 
@@ -22,9 +22,9 @@ Experiment Workbench отвечает за исследование, воспр�
 ### Связанные документы — источники истины
 
 - [Experiment Workbench — план разработки](WORKBENCH_PLAN.md): архитектура и реализация лаборатории.
-- [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20ЦНС.md): требования целевого Runtime.
+- [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20ЦНС.md): требования целевого Runtime.
 - [AI Girlfriend Next — единый мастер-план исследования состояний моделей](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_MASTER_PLAN_MODEL_STATES.md): методы исследования внутренних состояний, причинные проверки и перенос артефактов.
-- [AI Girlfriend Next — задачи](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/%D0%97%D0%B0%D0%B4%D0%B0%D1%87%D0%B8.md): продуктовый backlog и контрольные точки интеграции.
+- [AI Girlfriend Next — задачи](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/%D0%97%D0%B0%D0%B4%D0%B0%D1%87%D0%B8.md): продуктовый backlog и контрольные точки интеграции.
 
 **Разделение ответственности:** этот план — источник истины для поиска архитектуры непрерывной центральной модели. Мастер-план внутренних состояний остаётся источником истины для MOT-EXP, probing, причинных вмешательств, Control Vectors и проверки Transformers ↔ GGUF ↔ llama.cpp. Эти планы связаны, но не подменяют друг друга.
 
