@@ -84,14 +84,14 @@ The checkpoint was kept local and was not committed to Git.
 
 ## 7. Tests and source provenance
 
-After adding the two state-intervention modes, the four targeted DYN test modules passed:
+After adding the two state-intervention modes and fixing direct-file execution for the Workbench worker launcher, the four targeted DYN test modules passed:
 
-**23 passed in 4.49 seconds** on Python 3.13.5 / PyTorch 2.10.0+cpu.
+**24 passed in 6.45 seconds** on Python 3.13.5 / PyTorch 2.10.0+cpu.
 
-The locally tested source files matched the following Git blob hashes:
+The new direct-launch test executes the worker by file path from a working directory outside the repository root and verifies that the checkpoint CLI flags are available. The locally tested source files matched the following Git blob hashes:
 
-- `worker/train_temporal_memory_conflicts.py` — `8d26d06dcc878183c0b4960f82c976a9c7f51f17`;
-- `tests/test_temporal_memory_conflicts.py` — `af277485cdc014e7cc4e5dce8f61e7851323dcff`;
+- `worker/train_temporal_memory_conflicts.py` — `b33354eab037594a11d4895af67a2801485a8153`;
+- `tests/test_temporal_memory_conflicts.py` — `6ff6cd4abf3e5b7cad4d43009f5990d5ca3ddc33`;
 - `worker/temporal_memory_core.py` — `8b0019a897dcb096b780f7f227b11c127876085e`.
 
 Research CI does not install PyTorch, so its four DYN modules are skipped there. The targeted local run above is the executed PyTorch-dependent test result. The supported Workbench runtime (Python 3.11 / PyTorch 2.11.0) has not yet been tested in this execution environment.
