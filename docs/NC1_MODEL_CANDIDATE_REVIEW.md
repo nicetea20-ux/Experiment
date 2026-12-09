@@ -67,8 +67,8 @@ Mixture-of-Experts позволяет иметь значительно боль
 - NVIDIA позиционирует post-trained Lightning как модель для long-running autonomous agents и agentic workflows; официальный контекст заявлен до 1M.
 - Официальный model card: https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/modelcard
 - Technical model spec: https://docs.nvidia.com/nemotron/nightly/nemotron/lightning35/README.html
-- Важная языковая оговорка: Base model card сообщает, что pre-training corpus включает English и ещё 19 разговорных языков, но не перечисляет их поимённо. В post-trained deployment card явно указаны шесть языков помимо английского и русского среди них нет. Это не доказывает слабый русский у Base, но Russian для exact checkpoint не подтверждён; проверка должна быть ранним gate.
-- Runtime-риск: exact Base checkpoint model card перечисляет PyTorch, Megatron-LM и NeMo, Linux и NVIDIA A100 / Blackwell / H100-80GB; RTX 4060 Ada и Windows не указаны. Оптимизированная post-trained release описывает inference через Dynamo/vLLM и серверные GPU. Существует GGUF-путь для семейства, но exact Base GGUF, конверсия, Windows CUDA и RTX 4060 не подтверждены как готовая связка. GGUF-репозиторий семейства: https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
+- Важная языковая оговорка: Base model card сообщает, что pre-training corpus включает English и ещё 19 разговорных языков, но не перечисляет их поимённо. В карточке post-trained deployment variant supported-language list не перечисляет русский. Это не доказывает слабый русский у Base; оно означает, что русский для exact Base checkpoint нельзя считать гарантированным и его нужно проверить ранним gate.
+- Runtime-риск: exact Base checkpoint model card перечисляет PyTorch, Megatron-LM и NeMo, Linux и NVIDIA A100 / Blackwell / H100-80GB; RTX 4060 Ada и Windows не указаны. Оптимизированная post-trained release описывает inference через Dynamo/vLLM и серверные GPU. Существует GGUF-путь для семейства, но exact Base GGUF, конверсия, Windows CUDA и RTX 4060 не подтверждены как готовая связка. GGUF-репозиторий семейства: https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF. Следовательно, Nemotron остаётся сильным архитектурным reference, но по текущим официальным материалам не является простым локальным кандидатом для нашей Windows/RTX4060 конфигурации.
 - Q4_K_M community-конверсия post-trained варианта указана около 25.5 GB; не подменять ей Base. Для Base нужно отдельно зафиксировать исходный checkpoint и преобразование.
 
 **Почему это сильный кандидат:** Mamba-2 даёт архитектурный stateful path, MoE увеличивает общую ёмкость при 3B активных параметров, а целевые agentic сценарии совпадают с направлением проекта.
@@ -80,10 +80,10 @@ Mixture-of-Experts позволяет иметь значительно боль
 - Официальный pre-trained checkpoint: https://huggingface.co/google/gemma-4-26B-A4B
 - Отдельный instruction-tuned вариант имеет суффикс -it; не смешивать его с Base.
 - 25.2B total / 3.8B active; 128 experts, 8 активных + 1 shared.
-- Семейство поддерживает более 35 языков «из коробки» и обучено на 140+ языках; точный русский benchmark именно 26B-A4B Base в официальной карточке не приведён.
+- Семейство заявляет более 35 языков «из коробки» и pre-training на 140+ языках; официальный model card прямо уточняет, что приведённые benchmark results в таблице относятся к instruction-tuned моделям. Не переносить эти scores на Base checkpoint. Точное качество русского у Base нужно измерить отдельно.
 - Context до 256K, есть multimodal image input и thinking modes. License Apache 2.0.
 - Официальная карточка: https://huggingface.co/google/gemma-4-26B-A4B
-- Community Q4_K_M GGUF Base около 16.8 GB; этот Base-вариант не имеет готового chat template и требует корректного completion/input formatting: https://huggingface.co/axteam/gemma-4-26B-A4B-GGUF. Опубликованная инструкция этой конверсии просит llama.cpp b8730 или новее; точную работу нашего b12811 всё равно надо проверить.
+- Community Q4_K_M GGUF Base около 16.8 GB; этот Base-вариант не имеет готового chat template и требует корректного completion/input formatting: https://huggingface.co/axteam/gemma-4-26B-A4B-GGUF. Опубликованная инструкция просит llama.cpp b8730 или новее; наш b12811 новее, а архитектура GEMMA4 присутствует в его source tag. Но exact model load и CUDA inference на нашем ПК ещё не запускались.
 - Поставщик Unsloth оценивает рекомендуемую память для 26B-A4B Q4 примерно в 16–18 GB combined RAM+VRAM до добавления KV cache: https://gemma.ai/deployment/unsloth/
 
 **Почему это сильный кандидат:** высокий total capacity, менее тяжёлый Q4 footprint, 3.8B active, Base checkpoint и широкое multilingual pretraining.
@@ -145,12 +145,12 @@ MoE — метод условного выделения вычислений, �
 
 ## 4.1. Что уже есть в нашем llama.cpp b12811
 
-Проверка точного upstream source tag b12811 показала важное: в этом build уже определены архитектуры QWEN35, QWEN35MOE и GEMMA4, а в серверной документации присутствуют параметры:
+Проверка точного upstream source tag b12811 (nightly от 27 ноября 2026 года) показала важное: в этом build уже определены архитектуры QWEN35, QWEN35MOE и GEMMA4, а в серверной документации присутствуют параметры:
 - --cpu-moe — держать все MoE weights на CPU;
 - --n-cpu-moe N — держать MoE weights первых N слоёв на CPU;
 - --moe-cache-mib N — выделить GPU expert cache для MoE-экспертов, оставленных на CPU.
 
-Следовательно, нельзя считать Qwen3.5/Gemma 4 и смешанное CPU/GPU размещение заведомо несовместимыми с нашим существующим b12811. Поддержка архитектур и флаги подтверждены в source tag, но реальный GGUF/CUDA inference, стабильность, скорость и корректность на RTX 4060 ещё не запускались. Не путать наличие флагов с гарантией комфортной работы.
+Следовательно, нельзя считать Qwen3.5/Gemma 4 и смешанное CPU/GPU размещение заведомо несовместимыми с нашим существующим b12811. Поддержка архитектур и флаги подтверждены в source tag, но реальный GGUF/CUDA inference, стабильность, скорость и корректность на RTX 4060 ещё не запускались. Не путать наличие флагов с гарантией комфортной работы. Текущая upstream-линия на 7 декабря достигла b13046; более новые изменения отдельно улучшали MoE expert cache и direct-I/O чтение экспертов. Production не обновлять; сравнение b12811 с отдельной актуальной Workbench-сборкой — отдельная исследовательская задача.
 
 Текущая upstream-линия уже продвинулась до b13046 на 7 декабря 2026 года; в более поздних изменениях отдельно дорабатывались MoE cache и чтение экспертов. Production v0.2.1 не обновлять. Для исследования можно сравнить существующий b12811 и отдельный portable Workbench build на свежем upstream, предварительно зафиксировав точный commit и проверив регрессию. Источники:
 - https://github.com/ggml-org/llama.cpp/blob/b12811/common/arg.cpp
