@@ -1,0 +1,156 @@
+# DYN-2 — спецификация паспорта GGUF и идентификации production-модели
+
+**Дата:** 8 декабря 2026 года  
+**Статус:** спецификация и read-only прототип подготовлены в ветке `feat/gguf-model-fingerprint-20261208`. 10/10 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов также прошли. Целевой Python 3.11, Windows build и реальный production GGUF ещё не проверены. Дополнительно проверяется отказ от повреждённых UTF-8 metadata strings.  
+**Назначение:** подготовить точный профиль текущей модели AI Girlfriend Next без загрузки весов в GPU/RAM и без изменения production-приложения.
+
+## 1. Почему это нужно
+
+AI Girlfriend Next сейчас использует GGUF через llama.cpp. Experiment Workbench изначально умеет проверять только каталоги Hugging Face Transformers. Из-за этого мы не можем надёжно зафиксировать, что именно представляет собой используемый в production GGUF-файл.
+
+Название вроде «Qwen3-4B Q4 Ruadapt» недостаточно. Нам нужно установить:
+- architecture / model family;
+- размер и основные гиперпараметры;
+- фактический тип квантования по метаданным и типам тензоров;
+- tokenizer metadata и наличие chat template;
+- ссылки на исходный/base checkpoint и отдельную ссылку на репозиторий конвертированного GGUF, если они записаны в метаданных;
+- fine-tune / language / license metadata, если они присутствуют;
+- точный размер и SHA-256 файла;
+- split/shard layout, если модель состоит из нескольких GGUF-файлов.
+
+Метаданные могут отсутствовать, быть неполными или неверными. Поэтому паспорт — первая ступень Model Identity Lock, а не окончательное доказательство происхождения.
+
+## 2. Ограничения и безопасность
+
+GGUF inspector должен:
+- работать локально;
+- открывать файл только для чтения;
+- не загружать tensor payload в RAM или VRAM;
+- не запускать inference;
+- не менять и не перекодировать файл;
+- не отправлять файл, метаданные или хэши на внешние сервисы;
+- ограничивать длины строк, число полей, число элементов массивов и число тензоров;
+- валидировать все границы чтения до чтения/перемещения указателя;
+- по умолчанию не вычислять SHA-256 всего файла, поскольку это может означать чтение нескольких гигабайт с SATA-диска.
+
+Опциональный SHA-256 запускается только по отдельному действию пользователя после явного подтверждения. Он выполняется в фоновом потоке, чтобы не блокировать UI; полный файл последовательно читается с диска.
+
+## 3. Извлекаемые поля
+
+### 3.1. Идентичность и происхождение
+
+- `general.architecture`
+- `general.name`
+- `general.basename`
+- `general.size_label`
+- `general.version`
+- `general.finetune`
+- `general.source.url`
+- `general.source.repo_url` — исходная модель/checkpoint
+- `general.repo_url` — репозиторий конвертированного GGUF-артефакта
+- `general.quantized_by` — инструмент/автор квантования, если указано
+- `general.base_model.count`
+- `general.base_model.{id}.name/repo_url` (в первой реализации — base model id 0)
+- `general.url`
+- `general.author`
+- `general.organization`
+- `general.license`, `general.license.name`, `general.license.link`
+- `general.languages` (ограниченный список значений)
+
+### 3.2. Архитектура
+
+Для префикса, определённого через `general.architecture`:
+- `block_count`
+- `embedding_length`
+- `context_length`
+- `vocab_size`
+- `attention.head_count`
+- `attention.head_count_kv`
+
+Наличие отдельных полей зависит от архитектуры. Отсутствие поля означает «не записано», а не нулевое значение.
+
+### 3.3. Квантизация и тензоры
+
+- `general.file_type` и его известная метка;
+- `general.quantization_version`;
+- `general.alignment` (default GGUF alignment is 32 bytes when metadata is absent);
+- количество тензоров;
+- histogram фактических tensor type codes (например Q4_K, Q5_K, Q6_K, F16 и т.п.).
+
+`general.file_type` — это описательная метка большинства тензоров, а не гарантия, что все тензоры имеют один тип. Для профиля показывается histogram tensor types.
+
+### 3.4. Токенизатор и сериализация
+
+- `tokenizer.ggml.model`
+- `tokenizer.ggml.pre`
+- число элементов `tokenizer.ggml.tokens`, если оно доступно;
+- наличие `tokenizer.chat_template` и длина шаблона, но не полный текст шаблона в UI/logs.
+
+Это не заменяет проверки chat template и tokenizer parity с upstream checkpoint.
+
+### 3.5. Файл
+
+- абсолютный путь;
+- размер в байтах и GiB;
+- GGUF version и byte order;
+- tensor count / metadata key count;
+- split number/count, если указано;
+- optional SHA-256.
+
+## 4. Что паспорт НЕ доказывает
+
+Нельзя считать метаданные доказательством:
+- того, что GGUF точно происходит от указанного upstream checkpoint;
+- того, что модель Base, Instruct или Thinking;
+- того, что Ruadapt — это только квантование или определённый fine-tune;
+- того, что tokenizer/chat template эквивалентны HF;
+- того, что GGUF совместим с установленной версией llama.cpp;
+- того, что модель подходит по русскому языку, качеству или ресурсам;
+- того, что состояние или Control Vector переносимы из Transformers;
+- того, что модель способна к автономной внутренней активности или сознанию.
+
+Нужно связать паспорт с внешней карточкой/репозиторием исходного checkpoint, отдельным репозиторием конвертации, release notes, hashes исходных файлов и конкретным llama.cpp binary. `general.repo_url` — это репозиторий GGUF-артефакта, а `general.source.repo_url` / `general.base_model.*.repo_url` — ссылки на исходную модельную линию; эти значения нельзя взаимозаменять.
+
+## 5. Первый прототип
+
+В ветке `feat/gguf-model-fingerprint-20261208` подготовлены:
+- `src/experiment_workbench/core/gguf_inspector.py` — read-only parser GGUF v2/v3;
+- `tests/test_gguf_inspector.py` — synthetic fixtures и проверки структуры;
+- UI для выбора GGUF-файла и просмотра метаданных в разделе «Модели».
+
+Инспектор сканирует header, metadata и tensor descriptors. Он не читает данные самих тензоров, поэтому результат `valid` означает, что заголовок/метаданные/описания тензоров удалось разобрать, но **не** означает полную проверку целостности GGUF или tensor payload. В UI это предупреждение отображается явно. Паспорт также не включает GGUF в текущий MOT-EXP1 capture worker: тот по-прежнему использует HF Transformers.
+
+### Ограничения первой реализации
+
+- Поддерживаются GGUF v2/v3.
+- Полный SHA-256 доступен отдельной UI-кнопкой с подтверждением; по умолчанию он не вычисляется и запускается в фоновом потоке.
+- В первой версии отображаются метаданные base model id 0; multi-parent lineage может требовать расширения.
+- Split/shard определяется по метаданным; полный набор shard-файлов пока не проверяется.
+- Структурный synthetic test не заменяет проверку на реальном production GGUF.
+- 10 синтетических parser-тестов исполнены на временной копии и прошли под CPython 3.13.5; исходный Workbench target — Python 3.11. Это не заменяет тестирование Windows build и не проверяет реальный production GGUF.
+
+## 6. План проверки на Windows
+
+1. Установить/подготовить Workbench build из этой ветки только после того, как ветка пройдёт автоматические проверки в согласованном workflow.
+2. Выбрать реальный Qwen3-4B Q4 Ruadapt GGUF через UI.
+3. Прочитать metadata и записать отчёт.
+4. При необходимости нажать отдельную кнопку SHA-256 и подтвердить чтение всего файла; операция не должна блокировать UI.
+5. Сравнить хэш с источником конвертации.
+6. Сверить architecture, layers, hidden size, vocab, context, tokenizer/chat template, fine-tune metadata, source/base metadata.
+7. Сверить runtime: фактический llama.cpp b12811 binary hash, build flags, CUDA runtime, args и chat template configuration.
+8. Зафиксировать, какие сведения подтверждены внешним источником, какие выведены только из GGUF metadata и какие неизвестны.
+
+Пользователь не должен вручную редактировать код или разбирать GGUF формат. Его роль — выбрать файл и запустить готовый inspector build, когда он будет доступен.
+
+## 7. Критерии приёмки
+
+- Невалидный magic, truncated header/metadata/descriptors, неизвестная версия, oversized counts/strings и выход за EOF приводят к понятной ошибке без падения UI.
+- В отчёте явно указано, что tensor payload не читается и не проверяется; успешный разбор header не является полным file-integrity validation.
+- Валидные GGUF v2/v3 возвращают основные метаданные и tensor type histogram.
+- Большие tensor payload не читаются.
+- Файл остаётся неизменным.
+- Стандартный выбор HF-модели и MOT-EXP0/MOT-EXP1 не меняют поведения.
+- Результат явно отделяет metadata-derived facts от неизвестного provenance.
+- На реальном GGUF вывод совпадает с независимым просмотрщиком/официальным GGUF reader.
+
+**Следующий шаг DYN-2:** выполнить Ruff/full test suite под Python 3.11 через согласованный CI-процесс, затем собрать portable Windows build и проверить его на реальном production GGUF. Stable v0.2.1 не трогать.
