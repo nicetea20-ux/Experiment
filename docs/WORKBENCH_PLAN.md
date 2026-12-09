@@ -35,9 +35,11 @@
 
 Workbench может использовать иную лёгкую модель для отладки инструментария. Это не подтверждает переносимость активаций или управляющих артефактов на production-модель. Все результаты, предназначенные для AI Girlfriend Next, проверяются на точном целевом профиле модели и runtime.
 
-### Первый результат DYN-1
+### Результаты DYN-1 и текущий маршрут
 
-Ограниченный поиск и source audit завершены. Итоговая матрица и опровергающие тесты находятся в [DYN1_PRELIMINARY_ARCHITECTURE_REVIEW.md](DYN1_PRELIMINARY_ARCHITECTURE_REVIEW.md). Архитектура не выбрана и ни один кандидат не объявлен решением.
+Первичный ограниченный поиск и source audit RWKV-7 / CTM / Ouro / CfC/LTC завершены 8 декабря. Дополнение 9 декабря добавило source audit Continuous Memory Machines (CMM) и выбрало один рабочий маршрут — clean-room temporal-memory core по принципам CMM с CfC/LTC-inspired state transition, интегрированный с языковой моделью. Актуальная единая последовательность, критерии и ограничения закреплены в [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md).
+
+DYN-2 (GGUF/model identity baseline) остаётся отдельным завершённым/частично открытым этапом паспортизации. Следующая активная работа — DYN-3 prototype, а не новый NC1 shortlist и не загрузка большой модели. CMM reference code не копировать: в публичном репозитории не обнаружена явная лицензия. Использовать paper как архитектурный источник, писать оригинальный модуль.
 
 ### GGUF passport DYN-2 — реализован и проверен
 
