@@ -23,8 +23,8 @@ def test_conflicting_episode_has_unique_initial_bindings_and_one_valid_update():
     keys = torch.stack([row[:, :4].argmax(dim=-1) for row in observations], dim=1)
     values = torch.stack([row[:, 4:8].argmax(dim=-1) for row in observations], dim=1)
 
-    assert all(torch.unique(keys[:, :2], dim=1)[i].numel() == 2 for i in range(32))
-    assert all(torch.unique(values[:, :2], dim=1)[i].numel() == 2 for i in range(32))
+    assert (keys[:, 0] != keys[:, 1]).all()
+    assert (values[:, 0] != values[:, 1]).all()
     assert torch.equal(goal.sum(dim=-1), torch.ones(32))
     assert torch.equal(keys[:, 2], updated_keys)
     assert (keys[:, 2] == keys[:, 0]).logical_or(keys[:, 2] == keys[:, 1]).all()
