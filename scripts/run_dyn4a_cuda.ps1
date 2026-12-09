@@ -57,12 +57,26 @@ if available:
 print(json.dumps(info, ensure_ascii=False))
 '@
 
-$probeOutput = & $python -c $probeCode 2>&1
-if ($LASTEXITCODE -ne 0) {
+# Write the probe to a UTF-8 file instead of passing multiline code through
+# PowerShell's native-command argument parser (Windows PowerShell 5.1 is fragile here).
+$probeFile = Join-Path $env:TEMP "experiment_workbench_cuda_probe.py"
+[System.IO.File]::WriteAllText(
+    $probeFile,
+    $probeCode,
+    [System.Text.UTF8Encoding]::new($false)
+)
+$probeOutput = & $python $probeFile 2>&1
+$probeExitCode = $LASTEXITCODE
+if ($probeExitCode -ne 0) {
     $probeOutput | ForEach-Object { Write-Host $_ }
-    throw "Проверка CUDA завершилась ошибкой. Обучение НЕ запускалось."
+    throw "Проверка CUDA завершилась ошибкой (код $probeExitCode). Обучение НЕ запускалось."
 }
-$probe = (($probeOutput | Select-Object -Last 1) | ConvertFrom-Json)
+$probeLine = $probeOutput | Where-Object { "$_".Trim().StartsWith("{") } | Select-Object -Last 1
+if (-not $probeLine) {
+    $probeOutput | ForEach-Object { Write-Host $_ }
+    throw "Python не вернул JSON с результатом проверки. Обучение НЕ запускалось."
+}
+$probe = "$probeLine" | ConvertFrom-Json
 $probe | Format-List
 
 if ($probe.python -notlike "3.11.*") { throw "Ожидался Python 3.11.x, найден $($probe.python). Обучение не запускалось." }
