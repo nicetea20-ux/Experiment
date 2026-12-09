@@ -128,3 +128,21 @@ Do not mix Prediction Error or multi-timescale LTM write scheduling into this ab
 The repository declares Python support as **>=3.11,<3.13** in pyproject.toml. The isolated managed ML environment pins **torch==2.11.0** in requirements-engine.txt. The exploratory runs documented here used **Python 3.13.5 + PyTorch 2.10.0+cpu**, which is outside the declared Python range and does not match the managed engine's PyTorch pin.
 
 These results demonstrate behavior in the available CPU research environment only. They do **not** certify compatibility with the supported Workbench configuration. The current compute container has no Python 3.11 interpreter installed, so a supported-environment replay remains pending.
+
+
+## Targeted DYN regression suite — 9 December 2026
+
+A focused source/test tree was reconstructed from files fetched from Experiment main. Git blob hashes were computed locally and matched all eight GitHub blobs:
+
+- worker/temporal_memory_core.py — 8b0019a897dcb096b780f7f227b11c127876085e;
+- worker/train_temporal_memory.py — fa764ff9a8fbad6f061aca2718bd628603b8e94d;
+- worker/train_temporal_memory_distractors.py — 5fe26a0e7964ab88d885bb6bcc519dbb63f5e702;
+- worker/train_temporal_memory_conflicts.py — b4e1c316360b4ba18fca8f5432bd622570021044;
+- tests/test_temporal_memory_core.py — 47c990c8a29c41c18bad0d8c6287aafc23dddb73;
+- tests/test_temporal_memory_training.py — 1b1fd41742e7e19e07127c6ec8aaaa9951e0cec6;
+- tests/test_temporal_memory_distractors.py — bc9dabf4bef5a1e11ce97b73fec02174fca4bf45;
+- tests/test_temporal_memory_conflicts.py — b08f7902fd74e8bb5b883476fcaf74a090cf35f7.
+
+Command scope: the four DYN-specific test modules above. Result: **21 passed in 3.82 seconds** (pytest process exit code 0). A spreadsheet-runtime warmup warning was emitted during Python startup by the surrounding environment; it did not originate from Experiment files and did not fail pytest.
+
+This is a byte-verified, targeted DYN source/test replay. It is **not** a full repository checkout or full Workbench test suite. UI/application modules, workflows, all scenarios and packaging were not reconstructed or tested. The supported Python 3.11 / PyTorch 2.11.0 environment remains unverified; see the compatibility caveat above.
