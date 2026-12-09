@@ -5,7 +5,7 @@
 **Трек:** NC1 — выбор модельного семейства, checkpoint и inference backend.  
 **Связанные треки:** DYN проверяет непрерывную центральную динамику; NC1 не подменяет DYN.
 
-**Текущий статус 9 декабря 2026:** по канонической [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) активен DYN-3, затем DYN-4A/DYN-4B. Исполнение NC1 отложено до прохождения DYN-4. Этот документ хранит candidate/source audit как справочный shortlist; не запускать сейчас NC1-A/B/C, memory/I/O preflight или загрузку больших весов.
+**Текущий статус 10 декабря 2026:** по канонической [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) общий DYN-3 gate остаётся открытым из-за distractor failure; узкий DYN-4A gate пройден; DYN-4B-1 на Qwen3-1.7B-Base/HF архивирован как отрицательный pilot. Ближайший активный gate — DYN-4B-2: identity lock локального GGUF и no-training feasibility точного llama.cpp b12811. NC1 не блокируется старым DYN-4B-1 и ведётся как ограниченный rolling review: разрешены source/identity/architecture/runtime audits уже имеющихся кандидатов (не более 3–5 обоснованных моделей). Полный memory/I/O preflight, загрузки больших весов и GPU smoke tests пока не запускать; они требуют завершённого static screen, консервативной оценки ресурсов и отдельного согласия пользователя. Этот документ хранит bounded shortlist, а не утверждает победителя.
 
 ## 0. Исправленная постановка
 
@@ -238,23 +238,23 @@ MoE — метод условного выделения вычислений, �
 
 Предварительный итог по железу: Qwen4 — главный кандидат для memory-placement preflight, но не объявлен помещающимся. Наиболее релевантный сторонний тест показал, что 8GB GPU хватает при 61GB RAM и NVMe; наш лимит в 16GB RAM и SATA — более жёсткий. Следующий шаг — моделирование memory split до загрузки полного checkpoint и только затем короткий smoke-test, без игры. Game coexistence — отдельный и более строгий gate. Скорость нельзя переносить с чужого i7/NVMe на наш i5/SATA.
 
-## 7. Порядок выполнения NC1 после открытия трека (не текущий следующий шаг)
+## 7. Gated-порядок NC1: source audit сейчас, local resource tests позднее
 
-### NC1-A — exact checkpoint and architecture audit
+### NC1-A — bounded exact checkpoint and architecture audit (разрешено в rolling режиме)
 1. Приоритетно сверить Qwen4-35B-A3B: exact GGUF composition, PLE lazy-load, 40-layer support в b13046 и фактическое memory layout.
 2. Сравнить Qwen4 с Qwen3.5-35B-A3B-Base и Qwen3.6-35B-A3B, отделяя вклад post-training, PLE и архитектуры.
 3. Оставить Qwen3.8-Flash-Next как reference по масштабу и QSA/PLE; исключить из локального download plan по размеру.
 4. Проверить Gemma 4 26B-A4B Base как candidate for architecture B.
 5. Проверить Nemotron 3.5 Base runtime/language and keep gpt-oss-20B as lower-memory MoE control; GLM-4.7-Flash remains secondary.
 
-### NC1-B — memory placement preflight до скачивания больших весов
+### NC1-B — memory placement preflight (закрыто до отдельного resource gate и согласия)
 - Получить реальные размеры exact checkpoint/quant и контекстных буферов.
 - Для Qwen4 разложить память: main model weights / experts on CPU, GPU expert cache, lazy PLE read working set, KV/state, mmap/pagefile, runtime buffers.
 - Сделать консервативную оценку с Windows и 16GB RAM; учесть оба SATA SSD, не предполагать NVMe.
 - Не скачивать полный Qwen4 GGUF на ПК пользователя, пока модель не показывает реалистичный working set в пределах RAM/VRAM с запасом. Не считать paging/pagefile устойчивой резидентностью.
 - Предпочитать качественный 4-bit/4-bit-like вариант; не снижать до Q2 только ради запуска, если качество central intelligence становится неприемлемым.
 
-### NC1-C — sequential smoke tests
+### NC1-C — sequential local smoke tests (закрыто до прохождения NC1-B)
 - Проверять одну модель за раз и с одинаковым context/test corpus.
 - Качество русского языка и сложных когнитивных задач сравнивать с Ruadapt reference, но не ожидать идентичного размера/стиля.
 - Сначала краткий load/smoke test без игры: resident/peak memory, tokens/s, latency, CPU/GPU, temperature, energy и PLE/expert I/O.
