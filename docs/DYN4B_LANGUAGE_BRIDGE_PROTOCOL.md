@@ -1,6 +1,6 @@
 # DYN-4B — двусторонняя интеграция Temporal Memory Core и языковой модели
 
-**Статус:** pilot seed 17 завершил encoding, 300 шагов обучения, dev/held-out evaluation и checkpoint round-trip. Worker завершился с exit code 2 только при записи Markdown-отчёта: функция искала training.seed, хотя сохранённая summary содержала seed на верхнем уровне. Метрики и checkpoint сохранены; веса Qwen не менялись. Исправление финализатора добавлено; результат остаётся слабым и не проходит causal gate.  
+**Статус (9 декабря 2026):** DYN-4B-1 seed 17 повторно выполнен в Experiment Workbench и завершился штатно (`run_id=20261209T202618539782Z`, `exit_code=0`). Архив `782.zip` содержит полный run и отчёт. Метрики и checkpoint побайтно совпали с первым seed-17 pilot; причинный gate не пройден. **Multi-seed confirmation не запускать** до redesign bridge objective, memory readout и controls. Qwen осталась frozen. 
 **Лабораторная модель:** имеющаяся локальная **Qwen3-1.7B-Base** в Experiment Workbench. Это временный language probe, не production candidate.  
 **Production AI Girlfriend Next:** не изменяется.
 
@@ -165,3 +165,36 @@ Interpretation: correct state превосходит no-Core только на 3
 - Не реализовывать Background Cognitive Runtime и не интегрировать Core в production.
 - Не добавлять Prediction Error, multi-timescale LTM cadence, online learning или sleep runtime в этот узкий эксперимент.
 - Не считать положительную классификацию в маленькой synthetic task доказательством самостоятельного понимания или субъективного опыта.
+
+
+### 9.2 Успешный повторный запуск — архив 782.zip
+
+Run ID: `20261209T202618539782Z`; UTC: `2026-12-09T20:26:18.540779Z` — `2026-12-09T20:26:43.813213Z`; status `completed`; exit code `0`.
+
+- Модель: локальная `Qwen3-1.7B-Base`, `Qwen3ForCausalLM`, FP16, hidden size 2048, 28 слоёв.
+- Qwen weights changed: `false`; обучались только Temporal Memory Core и bridge adapters.
+- Dataset: `dyn4b_conflicting_memory_ru_v2`, SHA-256 `f3bd6dab391364d6948e2d4c85e313e6141f0a7aade48f6a11e0d329ca1337b8`.
+- Training: seed 17, 300 steps, batch 16, learning rate 0.001; train/dev/held-out = 128/32/64.
+- Checkpoint round-trip: exact match.
+- Archive SHA-256: `11b6310492a76189a7931a60b63801f229fbec72a57ae61dcfbd232bb60fdbcd`.
+- Checkpoint SHA-256: `a8deba59eaefe0dfbf599a27ca41b2d0bdfcf5a52ab0502c8da8a04dea1f38d2`.
+- `language_features.npz` SHA-256: `9696db36e6dbce3f046e35a846e7aee98bfbe77b8e45235a77a5c4760c3efe4a`.
+
+Сравнение с восстановленным первым запуском `20261209T200424857653Z`: checkpoint, `language_features.npz` и `dataset_manifest.json` совпадают побайтно. Новый архив — успешный повторный запуск того же seed/config/dataset, а не новый независимый seed и не улучшение метрик. Первый запуск завершился ошибкой только на финализации Markdown-отчёта; новый прошёл весь путь с `exit_code=0`.
+
+Held-out метрики повторились без изменений:
+
+| Режим | Overall | Updated key | Unchanged key | Old-value rate |
+|---|---:|---:|---:|---:|
+| correct state | 56.25% | 50.00% | 62.50% | 50.00% |
+| no-Core | 51.56% | 56.25% | 46.88% | 43.75% |
+| frozen | 56.25% | 53.12% | 59.38% | 46.88% |
+| reset | 46.88% | 43.75% | 50.00% | 56.25% |
+| shuffled state | 42.19% | 40.62% | 43.75% | 59.38% |
+| random state | 46.88% | 40.62% | 53.12% | 59.38% |
+| shuffled history | 42.19% | 40.62% | 43.75% | 59.38% |
+| stale pre-update | 56.25% | 50.00% | 62.50% | 50.00% |
+
+**Вывод не меняется:** correct state даёт лишь +4.69 п.п. overall против no-Core, но уступает ему по updated-key accuracy; correct и stale pre-update имеют одинаковые aggregate metrics. На dev correct state (50.00%) уступает reset/random (65.63%). Exact checkpoint replay подтверждает воспроизводимость сохранения/оценки, но не эффективность causal bridge.
+
+**Решение:** DYN-4B остаётся OPEN. Не запускать multi-seed confirmation, не выбирать production model (NC1), не переносить adapter на Qwen3-4B Q4 Ruadapt, не менять AI Girlfriend Next v0.2.1 / SQLite schema v2 / Production Engine. Следующий ограниченный шаг — анализировать и менять bridge objective, memory readout и intervention controls, затем повторно проверить pilot-gate на фиксированном held-out set.
