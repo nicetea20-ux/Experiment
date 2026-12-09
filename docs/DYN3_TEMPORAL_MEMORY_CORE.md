@@ -133,3 +133,10 @@ SQLite остаётся источником проверяемых событи
 - training harness: `fa764ff9a8fbad6f061aca2718bd628603b8e94d`.
 
 Вычислительный контейнер не имел прямого доступа к GitHub, поэтому byte-identical checkout replay остаётся отдельной задачей. Отчёт о масштабировании, LTM comparison и distractor test: [DYN3_CAPACITY_SCALING_RESULTS.md](DYN3_CAPACITY_SCALING_RESULTS.md).
+
+
+## Compatibility caveat — 9 December 2026
+
+The repository declares Python support as **>=3.11,<3.13** in pyproject.toml. The isolated managed ML environment pins **torch==2.11.0** in requirements-engine.txt. The exploratory runs documented here used **Python 3.13.5 + PyTorch 2.10.0+cpu**, which is outside the declared Python range and does not match the managed engine's PyTorch pin.
+
+These results demonstrate behavior in the available CPU research environment only. They do **not** certify compatibility with the supported Workbench configuration. The current compute container has no Python 3.11 interpreter installed, so a supported-environment replay remains pending.
