@@ -1,7 +1,7 @@
 # DYN-2 — спецификация паспорта GGUF и идентификации production-модели
 
 **Дата:** 8 декабря 2026 года  
-**Статус:** спецификация и read-only прототип подготовлены в ветке `feat/gguf-model-fingerprint-20261208`. 10/10 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов также прошли. Целевой Python 3.11, Windows build и реальный production GGUF ещё не проверены. Дополнительно проверяется отказ от повреждённых UTF-8 metadata strings.  
+**Статус на 10 декабря 2026:** read-only parser, UI и synthetic tests находятся в `main` (`src/experiment_workbench/core/gguf_inspector.py`, `tests/test_gguf_inspector.py`, `src/experiment_workbench/app.py`). Исторический отчёт фиксирует 10/10 синтетических parser-тестов на временной копии под CPython 3.13.5; целевой Python 3.11, portable Windows build и реальный production GGUF в этом протоколе всё ещё не подтверждены. Инспектор используется как первый шаг Gate 1 в DYN-4B-2; он не открывает runtime hidden-state access и не заменяет b12811 no-training feasibility.  
 **Назначение:** подготовить точный профиль текущей модели AI Girlfriend Next без загрузки весов в GPU/RAM и без изменения production-приложения.
 
 ## 1. Почему это нужно
@@ -113,7 +113,7 @@ GGUF inspector должен:
 
 ## 5. Первый прототип
 
-В ветке `feat/gguf-model-fingerprint-20261208` подготовлены:
+В `main` сейчас находятся следующие файлы (первоначальная реализация разрабатывалась в `feat/gguf-model-fingerprint-20261208`):
 - `src/experiment_workbench/core/gguf_inspector.py` — read-only parser GGUF v2/v3;
 - `tests/test_gguf_inspector.py` — synthetic fixtures и проверки структуры;
 - UI для выбора GGUF-файла и просмотра метаданных в разделе «Модели».
@@ -153,4 +153,4 @@ GGUF inspector должен:
 - Результат явно отделяет metadata-derived facts от неизвестного provenance.
 - На реальном GGUF вывод совпадает с независимым просмотрщиком/официальным GGUF reader.
 
-**Следующий шаг DYN-2:** выполнить Ruff/full test suite под Python 3.11 через согласованный CI-процесс, затем собрать portable Windows build и проверить его на реальном production GGUF. Stable v0.2.1 не трогать.
+**Следующий шаг DYN-2 / Gate 1:** использовать существующий Workbench UI на локальном Qwen3-4B Q4 Ruadapt GGUF; зафиксировать metadata/tensor-type histogram, затем отдельно рассчитать SHA-256 по явному действию, сопоставить с внешней карточкой исходной модели и конвертера. После этого сверить точный установленный llama.cpp b12811 executable/build. Синтетические parser tests не заменяют этот реальный паспорт; последующий native C API feasibility остаётся отдельным Gate 2. Stable v0.2.1 не трогать.
