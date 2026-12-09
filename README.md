@@ -23,6 +23,7 @@
 - системную диагностику и инспектор локального каталога модели;
 - live-проверку импортов PyTorch/Transformers/Accelerate и доступности CUDA;
 - отдельный managed ML Engine на Python 3.11;
+- встроенный DYN-4A CUDA multi-seed runner: проверка окружения, фиксированные seed, checkpoint round-trip и общая таблица результатов прямо в Workbench — без PowerShell и без загрузки Qwen;
 - **MOT-EXP0:** загрузку модели и контрольный forward pass с проверкой hidden states;
 - **MOT-EXP1:** worker для сбора hidden states по трём версиям наборов: pilot_v1 (16), factorial_v2 (144) и расширенный balanced_factorial_v2 (192 синтетических сценария в 8 контекстах);
 - историю запусков со сводками, логами и метаданными;
