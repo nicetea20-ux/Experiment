@@ -1,6 +1,6 @@
 # DYN-4B — двусторонняя интеграция Temporal Memory Core и языковой модели
 
-**Статус:** первый запуск DYN-4B-1 остановился после загрузки frozen Qwen из-за несовместимого вызова get_base_model(); метрик обучения нет, веса Qwen не менялись. Код исправлен, повторный запуск ждёт новой сборки.  
+**Статус:** pilot seed 17 завершил encoding, 300 шагов обучения, dev/held-out evaluation и checkpoint round-trip. Worker завершился с exit code 2 только при записи Markdown-отчёта: функция искала training.seed, хотя сохранённая summary содержала seed на верхнем уровне. Метрики и checkpoint сохранены; веса Qwen не менялись. Исправление финализатора добавлено; результат остаётся слабым и не проходит causal gate.  
 **Лабораторная модель:** имеющаяся локальная **Qwen3-1.7B-Base** в Experiment Workbench. Это временный language probe, не production candidate.  
 **Production AI Girlfriend Next:** не изменяется.
 
@@ -121,7 +121,7 @@ Checkpoint reload должен давать exact evaluation metric match. Ав�
 
 ## 9. Реализация pilot в Experiment Workbench
 
-**Статус:** DYN-4B-1 worker, deterministic dataset generator и GUI integration добавлены в Workbench main; фактический GPU pilot ещё не запускался.
+**Статус:** первый GPU pilot seed 17 завершил обучение и оценку; ошибка произошла только при создании validation_report.md из-за отсутствующего training.seed в summary schema. Summary/checkpoint сохранены. Исправление report finalizer и regression tests подготовлены в Workbench main.
 
 Текущая конфигурация первого pilot:
 - train/dev/held-out: **128 / 32 / 64** synthetic episodes (dataset v2);
@@ -137,6 +137,27 @@ Worker использует `local_files_only=True`, `trust_remote_code=False`, 
 
 Это одно-seed pilot для проверки работоспособности обеих сторон моста. Даже успешный результат не закрывает DYN-4B: после review потребуется неизменный multi-seed confirmation и дополнительные русскоязычные scenario families. Не подбирать параметры по held-out split.
 
+
+### 9.1 Результат первого pilot — seed 17
+
+Run ID: 20261209T200424857653Z. Dataset: dyn4b_conflicting_memory_ru_v2; SHA-256: f3bd6dab391364d6948e2d4c85e313e6141f0a7aade48f6a11e0d329ca1337b8. Qwen3-1.7B-Base была загружена локально в FP16 и оставалась frozen; qwen_weights_changed=false. Выполнены 300 шагов обучения (128 train, 32 dev, 64 held-out); checkpoint Core+adapter сохранён, evaluation-only round-trip exact.
+
+Held-out (64 эпизода):
+
+| Режим | Overall | Updated key | Unchanged key | Old-value rate |
+|---|---:|---:|---:|---:|
+| correct state | 56.25% | 50.00% | 62.50% | 50.00% |
+| no-Core | 51.56% | 56.25% | 46.88% | 43.75% |
+| frozen | 56.25% | 53.13% | 59.38% | 46.88% |
+| reset | 46.88% | 43.75% | 50.00% | 56.25% |
+| shuffled state | 42.19% | 40.63% | 43.75% | 59.38% |
+| random state | 46.88% | 40.63% | 53.13% | 59.38% |
+| shuffled history | 42.19% | 40.63% | 43.75% | 59.38% |
+| stale pre-update | 56.25% | 50.00% | 62.50% | 50.00% |
+
+Interpretation: correct state превосходит no-Core только на 3 из 64 ответов overall (+4.69 п.п.), причём updated-key accuracy ниже baseline (50.00% против 56.25%). Correct и stale pre-update имеют одинаковые aggregate metrics во всех четырёх столбцах. На dev correct state дал 50.00%, тогда как reset и random state — по 65.63%. Эти результаты не показывают надёжного причинного использования обновлённой памяти. Не переходить к multi-seed confirmation; сначала пересмотреть bridge objective, readout и controls на отдельном pilot design. DYN-4B gate остаётся OPEN.
+
+Техническая ошибка: summary.json и checkpoint были записаны до вызова report writer. Затем report writer обратился к summary.training.seed, которого не было в той версии summary (seed находился в summary.seed); из-за этого worker возвратил exit code 2, а app записала run status=failed. Это ошибка финализации отчёта, а не ошибка CUDA, Qwen loading или training. Report finalizer исправляется отдельным regression test; текущий результат можно анализировать по summary.json и dataset manifest без повторного GPU запуска.
 ## 10. Решения, которые пока не принимаются
 
 - Не выбирать production language model (NC1).
