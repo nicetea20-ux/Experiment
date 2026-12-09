@@ -53,7 +53,7 @@ if available:
     x = torch.ones((64, 64), device="cuda")
     _ = x @ x
     torch.cuda.synchronize()
-    info["cuda_test"] = "успешно"
+    info["cuda_test"] = "ok"
 print(json.dumps(info, ensure_ascii=False))
 '@
 
@@ -82,7 +82,7 @@ $probe | Format-List
 if ($probe.python -notlike "3.11.*") { throw "Ожидался Python 3.11.x, найден $($probe.python). Обучение не запускалось." }
 if ($probe.torch -notlike "2.11.0*") { throw "Ожидался PyTorch 2.11.0, найден $($probe.torch). Обучение не запускалось." }
 if ($probe.cuda_version -ne "12.8") { throw "Ожидалась CUDA 12.8, найдена $($probe.cuda_version). Обучение не запускалось." }
-if (-not $probe.cuda_available -or $probe.cuda_test -ne "успешно") { throw "CUDA недоступна для ML Engine. Обучение не запускалось." }
+if (-not $probe.cuda_available -or $probe.cuda_test -ne "ok") { throw "CUDA недоступна для ML Engine. Обучение не запускалось." }
 if ($probe.gpu -notmatch "RTX 4060") { throw "Ожидалась RTX 4060, обнаружена $($probe.gpu). Обучение не запускалось." }
 
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
