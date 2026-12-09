@@ -19,10 +19,13 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from worker.temporal_memory_core import TemporalMemoryCore
+from worker.temporal_memory_core import TemporalMemoryCore, TemporalMemoryState
 
 
-EVALUATION_MODES = ("internal", "frozen", "no_drive", "shuffled_goal", "reset", "stale_old_value")
+EVALUATION_MODES = (
+    "internal", "frozen", "no_drive", "shuffled_goal", "reset",
+    "stale_old_value", "shuffled_state", "random_state",
+)
 
 
 def make_episode_batch(
@@ -91,6 +94,7 @@ def run_episode(
     delay_steps: int,
     mode: str,
     generator: torch.Generator,
+    state_generator: torch.Generator | None = None,
 ) -> Tensor:
     state = core.initialize_state(batch_size=goal_drive.shape[0])
     for observation in observations:
@@ -107,12 +111,44 @@ def run_episode(
         drive = goal_drive.index_select(0, indices)
     elif mode in {"frozen", "reset"}:
         drive = None
+    elif mode in {"shuffled_state", "random_state"}:
+        drive = goal_drive
     else:
         raise ValueError(f"Unsupported evaluation mode: {mode}")
 
     if mode == "reset":
         state = core.initialize_state(batch_size=goal_drive.shape[0])
-    elif drive is not None:
+    elif mode == "shuffled_state":
+        if goal_drive.shape[0] < 2:
+            raise ValueError("shuffled_state requires a batch size of at least two")
+        indices = torch.arange(goal_drive.shape[0], device=goal_drive.device).roll(1)
+        state = TemporalMemoryState(
+            active=state.active.index_select(0, indices),
+            short_term=state.short_term.index_select(0, indices),
+            long_term=state.long_term.index_select(0, indices),
+            elapsed=state.elapsed.index_select(0, indices),
+            signature=state.signature,
+        )
+    elif mode == "random_state":
+        random_source = generator if state_generator is None else state_generator
+
+        def random_tensor_like(value: Tensor) -> Tensor:
+            return torch.randn(
+                value.shape,
+                generator=random_source,
+                device=value.device,
+                dtype=value.dtype,
+            )
+
+        state = TemporalMemoryState(
+            active=random_tensor_like(state.active),
+            short_term=random_tensor_like(state.short_term),
+            long_term=random_tensor_like(state.long_term),
+            elapsed=state.elapsed.clone(),
+            signature=state.signature,
+        )
+
+    if drive is not None:
         for _ in range(delay_steps):
             state = core.advance_internal(state, internal_drive=drive, delta_t=1.0)
 
@@ -132,6 +168,7 @@ def evaluate(
     device: torch.device,
 ) -> dict[str, dict[str, float]]:
     generator = torch.Generator(device=device).manual_seed(seed)
+    state_generator = torch.Generator(device=device).manual_seed(seed + 50_000)
     counts = {
         mode: {
             "overall_correct": 0,
@@ -159,7 +196,10 @@ def evaluate(
                 else:
                     logits = run_episode(
                         core, readout, observations, goal,
-                        delay_steps=delay_steps, mode=mode, generator=generator,
+                        delay_steps=delay_steps,
+                        mode=mode,
+                        generator=generator,
+                        state_generator=state_generator,
                     )
                     predictions = logits.argmax(dim=-1)
                 item = counts[mode]
