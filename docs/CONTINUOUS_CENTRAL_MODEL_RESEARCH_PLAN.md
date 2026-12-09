@@ -243,10 +243,12 @@ Experiment Workbench отвечает за исследование, воспр�
 - [x] Добавить checkpoint/restore и CPU-first synthetic training/evaluation harness.
 - [x] Проверить 2/4/6 associations, LTM 12→24, distractors-first/last и contradictory update/selective retrieval.
 - [x] Зафиксировать результаты и отрицательные исходы в reports; конфликтный harness прошёл свои unit tests (3 passed) и multi-seed test.
-- [ ] Проверить longer internal delays на неизменённой задаче.
+- [x] Проверить задержку до 8 последовательных внутренних переходов на неизменённой конфликтной задаче; см. [DYN3_LONG_DELAY_CONFLICT_RESULTS.md](DYN3_LONG_DELAY_CONFLICT_RESULTS.md). Задержки выше 8 ещё не проверялись.
 - [ ] Выполнить раздельные ablations STM, LTM, shared updater и temporal transition/internal drive.
 - [ ] Повторить tests/CLI из полного checkout GitHub main, а не только source-faithful mirror отдельных blob-файлов.
 - [ ] Подтвердить совместимость в managed Workbench Python 3.11 / PyTorch 2.11.0.
+
+**Long-delay extension:** delay 8 выполнен на трёх seed; internal mode показал 98.46% по изменённому ключу и 92.47% по неизменённому, old-value rate 1.47%. Это остаётся узким synthetic результатом и не закрывает общий gate. См. [отчёт delay 8](DYN3_LONG_DELAY_CONFLICT_RESULTS.md).
 
 **Ключевые ограничения результата:** distractor robustness не подтверждена; goal пока подаётся synthetic harness; conflicting update доказывает корректный retrieval на маленькой задаче, а не физическое стирание старого следа. Это не доказывает автономную генерацию целей, языковую интеграцию или субъективный опыт.
 
