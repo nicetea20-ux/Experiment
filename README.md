@@ -45,9 +45,11 @@
 - [DYN-3 component ablations](docs/DYN3_COMPONENT_ABLATION_RESULTS.md) — inference-time вмешательства в STM/LTM, обмен между компартментами и time-transition с сохранением обученных весов.
 - [DYN-3 capacity/distractor results](docs/DYN3_CAPACITY_SCALING_RESULTS.md) — scaling и известный failure mode с distractors.
 
-**Текущий статус DYN-3:** конфликтный update и delay-8 subtest воспроизводятся на трёх seed; первый inference-time ablation pass показал зависимость результата от STM/LTM и обмена между ними. Общий gate всё ещё открыт: distractor robustness не подтверждена, отдельно переобученные ablated architectures не сравнивались, полный checkout replay и managed Python compatibility ожидают проверки. Четыре DYN-specific test modules прошли: **21 passed** на source/test файлах, byte-identical к GitHub main; полный Workbench suite и поддерживаемый runtime ещё не проверены.
+**DYN-3 status:** the narrow conflicting-update and delay-8 subtests remain positive, but the overall DYN-3 gate stays open because distractor robustness is unresolved. The known 6+2 distractor failure is retained; the 6+1 attempt timed out without metrics. Do not equate the DYN-4A pass with general memory scalability.
 
-Qwen3-1.7B-Base остаётся временным language probe для будущего интерфейсного этапа, а не выбранной production-моделью. NC1 model selection отложен до подтверждения динамики и языковой интеграции. Не скачивать большие GGUF в рамках текущего DYN-3 этапа.
+**DYN-4A:** the target RTX 4060 multi-seed run (17/29/43) passed the scoped causal gate on the synthetic conflicting-update task: internal overall accuracy averaged 99.67% at delay 1 and 99.51% at delay 4; all three checkpoint reload evaluations matched exactly. Full report: [DYN4A_CUDA_MULTI_SEED_RESULTS.md](docs/DYN4A_CUDA_MULTI_SEED_RESULTS.md).
+
+**Current active stage — DYN-4B:** bidirectional language bridge, using the existing local Qwen3-1.7B-Base as a frozen temporary probe. The prepared protocol is [DYN4B_LANGUAGE_BRIDGE_PROTOCOL.md](docs/DYN4B_LANGUAGE_BRIDGE_PROTOCOL.md). NC1 remains deferred until DYN-4B passes; no new model downloads or production modifications.
 
 Модельные веса не входят в пакет приложения. Выбирается уже имеющаяся локальная папка Hugging Face Transformers. Каталог модели открывается только для чтения; GGUF passport поддерживается отдельным read-only инспектором, но модельные веса не загружаются автоматически.
 

@@ -269,22 +269,29 @@ Experiment Workbench отвечает за исследование, воспр�
 
 ### DYN-4A — no-input dynamics и causal proof
 
-- [ ] Сравнить ordinary observation update, внутренний update без нового observation, frozen state, reset, shuffled state и random state.
-- [ ] Измерить зависимость нового состояния от предыдущего, полезность удержанной информации, state diversity и attractor/collapse risk.
-- [ ] Проверить устойчивость на длинных последовательностях и held-out задачах; сохранить baseline и ablation controls.
-- [ ] Доказать, что эффект не сводится к prompt leakage, таймеру, пустому токену, случайному drift или self-report.
+**Статус:** узкий gate пройден 9 декабря 2026 на target CUDA runtime. Полный протокол, per-seed metrics, controls и ограничения: [DYN4A_CUDA_MULTI_SEED_RESULTS.md](DYN4A_CUDA_MULTI_SEED_RESULTS.md).
 
-**Gate DYN-4A:** воспроизводимое причинное преимущество no-input transition на held-out задачах.
+- [x] Сравнить correct internal drive с frozen, no-drive, shuffled-goal, reset, shuffled-state и random-state на одинаковых held-out episodes.
+- [x] Повторить fixed protocol на seed 17, 29 и 43: 900 steps, batch 64, evaluation 1,024 episodes на seed/delay, delay 1 и 4.
+- [x] Проверить обе связи: updated-key и unchanged-key; internal average — 99.67/99.51% overall на delay 1/4.
+- [x] Проверить exact checkpoint round-trip для каждого seed; все три evaluation-only JSON точно совпали с train-time evaluation.
+- [ ] Более широкий state geometry/diversity и attractor/collapse analysis остаётся отдельной последующей проверкой.
+- [ ] Distractor robustness остаётся открытым ограничением DYN-3; известный 6+2 failure не закрывается этим экспериментом.
+
+**Gate DYN-4A:** пройден только в узком scope — causal advantage no-input transition на synthetic conflicting-update held-out task, three seeds, target Workbench runtime. Это не закрывает общий DYN-3 gate и не является языковым или consciousness test.
 
 ### DYN-4B — двусторонняя интеграция с языковой моделью
 
-- [ ] Передавать скрытые языковые представления в temporal-memory Core.
-- [ ] Возвращать Core state в последующую языковую обработку через обучаемый adapter/modulation, а не только текстом в prompt.
-- [ ] Проверить causal effect внутреннего состояния на retrieval, интерпретацию, прогноз или действие при одинаковом внешнем тексте.
-- [ ] Проверить обратное влияние языковой обработки на обновление Core.
-- [ ] Сохранить frozen/reset/shuffled/random controls и русскоязычные held-out сценарии.
+**Статус:** следующий активный эксперимент. Подготовлен протокол [DYN4B_LANGUAGE_BRIDGE_PROTOCOL.md](DYN4B_LANGUAGE_BRIDGE_PROTOCOL.md); код и пилот ещё не выполнены.
 
-**Gate DYN-4B:** двусторонняя интеграция с общим состоянием доказана; NC1 selection остаётся отложенным до прохождения обоих DYN-4A/B gates.
+- [ ] Передать hidden representations локальной Qwen3-1.7B-Base в Core как отдельные observations.
+- [ ] Вернуть Core state в последующую языковую обработку через обучаемый adapter/residual path, не через текстовый prompt.
+- [ ] Проверить causal effect на одинаковом внешнем query с no-Core/frozen/reset/shuffled/random/stale controls.
+- [ ] Проверить обратное влияние языковых observations на Core state.
+- [ ] Проверить русскоязычные held-out memory/conflict сценарии; расширение на provenance/ambiguity/unfinished goals — после первого bridge pilot.
+- [ ] Сохранить frozen base model, exact model/tokenizer/runtime fingerprint, checkpoints Core+adapter, dataset hashes и evaluation-only replay.
+
+**Gate DYN-4B:** двусторонняя интеграция и causal effect на общей задаче доказаны; NC1 selection остаётся отложенным до прохождения этого gate.
 
 ### DYN-5 — ресурсный и длительный тест
 

@@ -146,3 +146,12 @@ This is strong positive evidence for seed 17 on the supported target runtime. It
 Do not change architecture, batch size, learning rate, training steps, vocabulary or evaluation protocol during this confirmation. Keep Qwen unloaded. Preserve every checkpoint and JSON result locally; do not commit binary checkpoints.
 
 The follow-up is being integrated into Experiment Workbench as a built-in DYN-4A run: automatic CUDA preflight, sequential seed runs, checkpoint reload checks, and one consolidated JSON/Markdown report. Once delivered in the rolling Windows package, it replaces the manual PowerShell procedure for this repeated validation.
+
+
+## 11. Target CUDA multi-seed confirmation — 9 December 2026
+
+Исторический CPU pilot выше остаётся отрицательным/частичным результатом для reduced batch 16 и не переписывается. Последующая supported-runtime проверка на RTX 4060 выполнена тем же DYN-4A protocol на seed 17, 29 и 43. Она дала воспроизводимый causal advantage correct internal drive на обеих связях и обеих задержках; три checkpoint round-trip оказались exact.
+
+Полные метрики, контрольные режимы, аномалия frozen на seed 43 и границы интерпретации зафиксированы отдельно: [DYN4A_CUDA_MULTI_SEED_RESULTS.md](DYN4A_CUDA_MULTI_SEED_RESULTS.md).
+
+**Решение:** scoped DYN-4A gate пройден для synthetic conflicting-update retrieval task. Общий DYN-3 gate остаётся открытым из-за distractor robustness и других ограничений. Следующий активный этап — DYN-4B; DYN-4A не доказывает двустороннюю языковую интеграцию или автономное формирование целей.
