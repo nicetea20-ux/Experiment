@@ -106,10 +106,43 @@ These attempts were stopped by the execution limit and must not be interpreted a
 
 No metrics were produced for these attempts. Further parameter sweeps are not justified in this environment.
 
-## 9. Decision and next step
+## 9. Target-workstation CUDA replay — seed 17
 
-**DYN-4A gate: not passed.** The pilot provides partial evidence that episode-aligned recurrent state affects the subsequent readout, but it does not demonstrate a reproducible advantage from the correct internal drive, reliable retention of unchanged associations, or multi-seed stability.
+**Date:** 9 December 2026  
+**Status:** one successful target-workstation CUDA replication; multi-seed confirmation pending.
 
-Do not run more parameter sweeps on this CPU executor. Preserve this as a bounded pilot and keep the gate open. A stronger confirmation requires a compatible, faster execution environment and a checkpoint with stable performance on both updated and unchanged keys. Only after that should DYN-4A proceed to a broader held-out task or DYN-4B language bridge.
+The user ran the fixed 900-step protocol on the Workbench managed runtime:
 
-A one-time target-PC CUDA smoke procedure (managed Python 3.11 / PyTorch 2.11.0 / CUDA 12.8, RTX 4060, one seed, 900 steps, batch 64, checkpoint round-trip) is documented in [DYN4A_CUDA_SMOKE_INSTRUCTIONS.md](DYN4A_CUDA_SMOKE_INSTRUCTIONS.md). It is a bounded user-run check, not an already completed experiment.
+- Windows 10; Python **3.11.18**; PyTorch **2.11.0+cu128**.
+- CUDA **12.8**; NVIDIA GeForce RTX 4060, **8187 MiB** reported VRAM.
+- Training seed **17**, 900 steps, batch size **64**, 4 symbols, 2 bindings, maximum delay 4.
+- Evaluation: 16 batches × 64 episodes = **1,024 held-out episodes per delay**.
+- Training time: **27.414 seconds**.
+- No language model was loaded.
+
+### Results
+
+| Delay | Mode | Updated-key accuracy | Unchanged-key accuracy | Updated key: old-value rate |
+|---|---|---:|---:|---:|
+| 1 | internal | **100.00%** | **100.00%** | **0.00%** |
+| 1 | no_drive | 43.06% | 48.27% | 5.16% |
+| 1 | shuffled_goal | 45.44% | 51.54% | 8.93% |
+| 1 | shuffled_state | 26.79% | 25.38% | 25.00% |
+| 1 | stale_old_value | 0.00% | 100.00% | 100.00% |
+| 4 | internal | **100.00%** | **100.00%** | **0.00%** |
+| 4 | no_drive | 39.77% | 50.99% | 6.95% |
+| 4 | shuffled_goal | 35.33% | 50.00% | 10.62% |
+| 4 | shuffled_state | 23.17% | 22.92% | 26.83% |
+| 4 | stale_old_value | 0.00% | 100.00% | 100.00% |
+
+The trained checkpoint was reloaded in evaluation-only mode. The evaluation metrics matched the training-time metrics exactly (**Checkpoint round-trip: EXACT MATCH**).
+
+This is strong positive evidence for seed 17 on the supported target runtime. It is not multi-seed evidence and does not by itself close DYN-4A.
+
+## 10. Decision and next step
+
+**DYN-4A gate: still open.** The original CPU pilot remains a documented failed/partial pilot at batch size 16; the target-workstation CUDA run materially improves the result for seed 17 at batch size 64. The remaining confirmation is to repeat the identical fixed protocol with seeds **29** and **43** and inspect whether the advantage is stable across all three seeds.
+
+Do not change architecture, batch size, learning rate, training steps, vocabulary or evaluation protocol during this confirmation. Keep Qwen unloaded. Preserve every checkpoint and JSON result locally; do not commit binary checkpoints.
+
+The follow-up is being integrated into Experiment Workbench as a built-in DYN-4A run: automatic CUDA preflight, sequential seed runs, checkpoint reload checks, and one consolidated JSON/Markdown report. Once delivered in the rolling Windows package, it replaces the manual PowerShell procedure for this repeated validation.
