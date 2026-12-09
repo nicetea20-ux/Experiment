@@ -83,6 +83,7 @@ class ExperimentWorkbench(tk.Tk):
         self.experiment_states = {
             "MOT-EXP0": ("Ожидает запуска", MUTED),
             "MOT-EXP1": ("Ожидает запуска", MUTED),
+            "DYN-4A": ("Ожидает запуска", MUTED),
         }
         self.log_lines: list[str] = []
         self.last_inspection: ModelInspection | None = None
@@ -486,6 +487,12 @@ class ExperimentWorkbench(tk.Tk):
                 "MOT-EXP3", "Мотивационная среда",
                 "Состояния, действия и проверяемые последствия.",
                 "Будет добавлено позже", None, False,
+            ),
+            (
+                "DYN-4A", "Проверка воспроизводимости Temporal Memory Core",
+                "Автоматически проверяет CUDA, запускает фиксированные seed 17, 29 и 43, "
+                "перезагружает каждый checkpoint и формирует общую таблицу. Qwen не загружается.",
+                "Запустить 3 seed на GPU", self.run_dyn4a_validation, True,
             ),
         ]
         self.experiment_status_labels: dict[str, tk.Label] = {}
@@ -1404,6 +1411,189 @@ class ExperimentWorkbench(tk.Tk):
             messagebox.showerror("Проверка модели", details)
             return None
         return inspection
+
+    def run_dyn4a_validation(self) -> None:
+        """Run the fixed DYN-4A CUDA reproducibility protocol from the GUI."""
+        if self.is_busy:
+            return
+        if not self.engine.is_ready():
+            self._set_experiment_state("DYN-4A", "Сначала ML Engine", GOLD)
+            messagebox.showwarning(
+                "Нужен ML Engine",
+                "Сначала подготовь ML Engine на вкладке «Обзор».",
+            )
+            return
+
+        worker = resource_path("worker/run_dyn4a_validation.py")
+        if not worker.is_file():
+            self._set_experiment_state("DYN-4A", "Worker не найден", RED)
+            messagebox.showerror(
+                "DYN-4A недоступен",
+                f"В сборке Workbench не найден встроенный worker:\n{worker}",
+            )
+            return
+
+        confirmed = messagebox.askyesno(
+            "DYN-4A · проверка воспроизводимости",
+            "Workbench автоматически проверит Python, PyTorch, CUDA и RTX 4060, "
+            "затем выполнит три запуска с seed 17, 29 и 43.\n\n"
+            "Для каждого запуска: 900 шагов, batch 64, проверка задержек 1 и 4, "
+            "сохранение и повторная загрузка checkpoint.\n\n"
+            "Qwen и другие языковые модели не загружаются. "
+            "Ожидаемая длительность — около 1–3 минут. Продолжить?",
+        )
+        if not confirmed:
+            self._set_experiment_state("DYN-4A", "Отменено", MUTED)
+            return
+
+        self._set_experiment_state("DYN-4A", "Выполняется…", GOLD)
+        self._set_busy(True, "DYN-4A: проверяю GPU и запускаю три seed…")
+        self.events.write(
+            "dyn4a_validation_started",
+            {
+                "seeds": [17, 29, 43],
+                "steps": 900,
+                "batch_size": 64,
+                "device": "cuda",
+                "qwen_loaded": False,
+            },
+        )
+        threading.Thread(
+            target=self._run_dyn4a_validation_worker,
+            args=(worker,),
+            daemon=True,
+        ).start()
+
+    def _run_dyn4a_validation_worker(self, worker: Path) -> None:
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        output = app_data_dir() / "runs" / f"DYN4A_{run_id}"
+        output.mkdir(parents=True, exist_ok=True)
+        run_file = output / "run.json"
+        log_file = output / "worker.log"
+        run_metadata: dict[str, Any] = {
+            "run_id": run_id,
+            "experiment": "DYN-4A CUDA multi-seed validation",
+            "started_at": datetime.now(UTC).isoformat(),
+            "model_type": "Synthetic Temporal Memory Core (без LLM)",
+            "status": "running",
+            "worker": "worker/run_dyn4a_validation.py",
+            "seeds": [17, 29, 43],
+            "protocol": {
+                "steps": 900,
+                "batch_size": 64,
+                "num_symbols": 4,
+                "num_pairs": 2,
+                "max_delay_steps": 4,
+                "learning_rate": 0.001,
+                "evaluation_batches": 16,
+                "device": "cuda",
+            },
+        }
+        run_file.write_text(
+            json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        exit_code = 1
+        error: str | None = None
+        try:
+            if not worker.is_file():
+                raise FileNotFoundError(f"Файл DYN-4A worker не найден: {worker}")
+            command = [
+                str(self.engine.python_path),
+                str(worker),
+                "--output",
+                str(output),
+            ]
+            self._post_log("Запуск встроенного DYN-4A CUDA orchestrator…")
+            with log_file.open("w", encoding="utf-8") as log_stream:
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    **hidden_process_options(),
+                )
+                assert process.stdout is not None
+                for line in process.stdout:
+                    clean = line.rstrip()
+                    if not clean:
+                        continue
+                    log_stream.write(clean + "\n")
+                    log_stream.flush()
+                    self._handle_worker_line(clean, "DYN-4A")
+                exit_code = process.wait()
+            if exit_code != 0:
+                tail = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+                error = "DYN-4A завершился с ошибкой.\n" + "\n".join(tail)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            self._post_log(f"ОШИБКА DYN-4A: {error}")
+
+        summary_path = output / "summary.json"
+        if summary_path.is_file():
+            try:
+                payload = json.loads(summary_path.read_text(encoding="utf-8"))
+                run_metadata["summary"] = {
+                    "seeds_completed": payload.get("seeds_completed", []),
+                    "all_checkpoint_round_trips_exact": payload.get(
+                        "all_checkpoint_round_trips_exact", False
+                    ),
+                    "gate_status": payload.get("gate_status", "OPEN"),
+                    "status": payload.get("status", "unknown"),
+                }
+            except (OSError, json.JSONDecodeError, AttributeError) as exc:
+                run_metadata["summary_error"] = str(exc)
+
+        run_metadata["status"] = "completed" if exit_code == 0 else "failed"
+        run_metadata["finished_at"] = datetime.now(UTC).isoformat()
+        run_metadata["exit_code"] = exit_code
+        if error:
+            run_metadata["error"] = error[:3000]
+        run_file.write_text(
+            json.dumps(run_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self.events.write(
+            "dyn4a_validation_completed" if exit_code == 0 else "dyn4a_validation_failed",
+            {
+                "run_id": run_id,
+                "exit_code": exit_code,
+                "output_directory": str(output),
+                "error": error[:1000] if error else None,
+            },
+        )
+        self._post_ui(
+            self._finish_dyn4a_validation,
+            exit_code == 0,
+            str(output),
+            error,
+        )
+
+    def _finish_dyn4a_validation(
+        self, success: bool, output: str, error: str | None = None
+    ) -> None:
+        if success:
+            self._set_experiment_state("DYN-4A", "Данные готовы · нужна оценка", MINT)
+            self._set_busy(
+                False,
+                "DYN-4A: три seed завершены. Gate остаётся открытым до научной оценки.",
+                success=True,
+            )
+            messagebox.showinfo(
+                "DYN-4A · результаты готовы",
+                "Три запуска завершены, checkpoint каждого seed повторно загружен.\n\n"
+                "Автоматизация не закрывает исследовательский gate автоматически.\n\n"
+                f"Результаты и общая таблица:\n{output}",
+            )
+        else:
+            self._set_experiment_state("DYN-4A", "Ошибка", RED)
+            self._set_busy(False, "DYN-4A завершился с ошибкой.", success=False)
+            messagebox.showerror(
+                "Ошибка DYN-4A",
+                (error or "Неизвестная ошибка.") + f"\n\nРезультаты и журнал:\n{output}",
+            )
+        self.show_page("results")
 
     def run_model_check(self) -> None:
         if self.is_busy:
