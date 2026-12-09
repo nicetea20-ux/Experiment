@@ -102,10 +102,10 @@ SQLite остаётся источником проверяемых событи
 
 **Ранее выполненные локальные проверки Core:** 14 tests passed на CPU в отдельной среде Python 3.13.5 / PyTorch 2.10.0+cpu.
 
-**Актуальная targeted regression после добавления DYN-4A controls:** четыре DYN-specific test modules — **23 passed за 4.49 секунды** на Python 3.13.5 / PyTorch 2.10.0+cpu. Проверены Core, training, distractor, conflicting-update, checkpoint round-trip, rejection несовместимой версии, а также наличие shuffled-state/random-state controls. Все три целевых source blobs побайтно совпали с GitHub main:
-- runner: `8d26d06dcc878183c0b4960f82c976a9c7f51f17`;
-- tests: `af277485cdc014e7cc4e5dce8f61e7851323dcff`;
-- Core: `8b0019a897dcb096b780f7f227b11c127876085e`.
+**Актуальная targeted regression после добавления DYN-4A controls и direct-file launcher fix:** четыре DYN-specific test modules — **24 passed за 6.45 секунды** на Python 3.13.5 / PyTorch 2.10.0+cpu. Проверены Core, training, distractor, conflicting-update, checkpoint round-trip, rejection несовместимой версии, наличие shuffled-state/random-state controls и запуск worker как файла из посторонней рабочей папки. Все три целевых source blobs побайтно совпали с GitHub main:
+- runner: `b33354eab037594a11d4895af67a2801485a8153`;
+- tests: `6ff6cd4abf3e5b7cad4d43009f5990d5ca3ddc33`;
+- Core: `8b0019a897dcb096b780f7f227c976a9c7f51f17`.
 
 Research CI на commit `4ef0949` прошёл syntax, Ruff и общий набор (31 passed), но 4 PyTorch-dependent test modules были skipped, потому что CI не устанавливает PyTorch. Supported Workbench Python 3.11 / PyTorch 2.11.0 runtime и пользовательская RTX 4060 в этих тестах не использовались. Это ограничение остаётся открытым.
 
