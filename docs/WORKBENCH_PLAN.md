@@ -425,4 +425,11 @@ Tkinter выбран для первой версии как прагматич�
 | DEV-6 | В работе | balanced_factorial_v2 (192 сценария, 8 доменов), macro-F1, confusion matrix, per-fold метрики и bootstrap-интервал реализованы; требуется сбор активаций и анализ на пользовательской модели, затем независимые человеческие парафразы |
 | DEV-7–10 | Запланированы | Следующие итерации |
 
+### DYN-3 checkpoint runner и проверка сборки — 9 декабря 2026
+
+- В `worker/train_temporal_memory_conflicts.py` добавлены сохранение обученных весов Core/readout и evaluation-only загрузка.
+- Commit `4ef0949`: Research CI — syntax и Ruff успешны, **31 passed, 4 skipped**. PyTorch-dependent DYN tests пропущены из-за отсутствия PyTorch в CI.
+- Windows workflow завершился успешно: тесты/lint, PyInstaller build, EXE smoke-test (exit code 0), portable ZIP.
+- Из-за настроенного push-trigger Windows workflow автоматически обновил rolling pre-release `experiment-continuous`. Это побочный эффект автоматического workflow, а не ручной dispatch. Новые push в `main` с путями, входящими в фильтр этого workflow, следует делать только после проверки/согласования публикации.
+
 **Правило проекта:** перед каждой следующей крупной реализацией сверяться с этим планом, обновлять статусы по фактическому состоянию и не отмечать этап завершённым до прохождения его критериев приёмки.
