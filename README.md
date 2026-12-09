@@ -37,7 +37,7 @@
 
 **DYN-3 status:** clean-room temporal-memory core с Active state, STM/LTM, shared updater, time-dependent transition и no-input internal update реализован. Узкие conflicting-update и delay-8 subtests положительны, но общий DYN-3 gate остаётся открытым из-за известного distractor failure (6+2); не заявлять общую масштабируемость. **DYN-4A:** узкий causal gate пройден на RTX 4060 по трём seed, только в пределах synthetic conflicting-update task. **Next active step — DYN-4B-2 adapter feasibility:** DYN-4B-1 на Qwen3-1.7B-Base/HF заморожен как отрицательный pilot; новых seeds/training по старому residual-пути не проводить. Сначала выполнить read-only identity lock локального GGUF и no-training feasibility для точного llama.cpp b12811, начиная с direct C API input embedding. Полный маршрут: [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md); новый протокол: [DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md](docs/DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md).
 
-- [Единая траектория Neural Core v2.0](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) — канонический маршрут и gates.
+- [Единая траектория Neural Core v2.1](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) — канонический маршрут и gates.
 - [DYN-3 Temporal Memory Core](docs/DYN3_TEMPORAL_MEMORY_CORE.md) — структура прототипа.
 - [DYN-3 endogenous-goal retrieval results](docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — предварительные результаты и ограничения.
 - [DYN-3 conflicting update results](docs/DYN3_CONFLICTING_UPDATE_RESULTS.md) — multi-seed проверка обновления противоречивой ассоциации и сохранения остальных связей.
