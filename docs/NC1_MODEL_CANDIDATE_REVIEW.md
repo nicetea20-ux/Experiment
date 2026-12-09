@@ -153,7 +153,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 | Кандидат | Total / active (и спец. веса) | Профиль | Stateful архитектура | Q4 artifact | Класс для NC1 |
 |---|---:|---|---|---:|---|
-| Qwen4-35B-A3B | 35B / 3B + 20B PLE + 2B MTP | Post-trained, Apache | Gated DeltaNet + QSA + MoE + PLE | Q4_K_M 32.9 GB; PLE lazy-loaded | Приоритетный, но RAM/I/O риск |
+| Qwen4-35B-A3B | 35B main / 3B activated in the model card (≈3.8B in the HF launch blog) +20–20.5B PLE +2B MTP | Post-trained, Apache | Gated DeltaNet + QSA + MoE + PLE | Q4_K_M 32.9 GB; PLE lazy-loaded | Приоритетный, но RAM/I/O риск |
 | Qwen3.8-Flash-Next | 125B / 6B + 51B PLE + 4B MTP | Post-trained preview, qwen-community-1.0 | Gated DeltaNet + QSA + MoE + PLE | IQ4_NL ~102 GB; Q2_K 83.1 GB | Архитектурный upper-bound, не локальный |
 | Qwen3.5-35B-A3B-Base | 35B / 3B | Base, Apache | Gated DeltaNet + Attention + MoE | Q4_K_M ~21.2 GB; IQ4_XS ~18.9 GB | Приоритетный hybrid Base |
 | Qwen3.6-35B-A3B | 35B / 3B | Post-trained, Apache | Gated DeltaNet + Attention + MoE | Q4_K_M ~20.5 GB + MTP file | Сильный sibling для сравнения |
