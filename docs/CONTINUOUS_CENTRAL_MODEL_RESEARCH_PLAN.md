@@ -245,6 +245,7 @@ Experiment Workbench отвечает за исследование, воспр�
 - [x] Зафиксировать результаты и отрицательные исходы в reports; конфликтный harness прошёл свои unit tests (3 passed) и multi-seed test.
 - [x] Проверить задержку до 8 последовательных внутренних переходов на неизменённой конфликтной задаче; см. [DYN3_LONG_DELAY_CONFLICT_RESULTS.md](DYN3_LONG_DELAY_CONFLICT_RESULTS.md). Задержки выше 8 ещё не проверялись.
 - [x] Выполнить первый inference-time component-ablation pass: STM persistence, LTM persistence, cross-compartment exchange и explicit time transition на тех же обученных весах. См. [DYN3_COMPONENT_ABLATION_RESULTS.md](DYN3_COMPONENT_ABLATION_RESULTS.md). Это не сравнение заново обученных архитектур.
+- [x] Запустить четыре DYN-specific test modules (Core, base training, distractors, conflicting update): **21 passed** на восьми source/test файлах, чьи локальные Git blob SHA совпали с `main`. Это targeted replay, не полный checkout / Workbench suite; Python 3.13.5 / PyTorch 2.10.0+cpu не соответствует объявленному окружению.
 - [ ] Повторить tests/CLI из полного checkout GitHub main, а не только source-faithful mirror отдельных blob-файлов.
 - [ ] Подтвердить совместимость в managed Workbench Python 3.11 / PyTorch 2.11.0.
 
