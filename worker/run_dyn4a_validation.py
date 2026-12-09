@@ -107,11 +107,16 @@ def validate_seed_outputs(
     if training.get("device") != "cuda" or evaluation_only.get("device") != "cuda":
         raise ValueError(f"Seed {seed}: обучение и replay должны выполняться на CUDA.")
 
-    for key, expected in PROTOCOL.items():
+    for key in ("steps", "batch_size", "num_symbols", "num_pairs", "max_delay_steps"):
+        expected = PROTOCOL[key]
         if training.get(key) != expected:
             raise ValueError(
                 f"Seed {seed}: параметр {key}={training.get(key)!r}, ожидалось {expected!r}."
             )
+    if evaluation_only.get("batch_size") != PROTOCOL["batch_size"]:
+        raise ValueError(f"Seed {seed}: batch size при checkpoint replay не совпадает.")
+    if evaluation_only.get("evaluation_batches") != PROTOCOL["evaluation_batches"]:
+        raise ValueError(f"Seed {seed}: число evaluation batches при replay не совпадает.")
 
     if evaluation_only.get("mode") != "evaluation_only":
         raise ValueError(f"Seed {seed}: повторная загрузка не прошла в evaluation-only режиме.")
