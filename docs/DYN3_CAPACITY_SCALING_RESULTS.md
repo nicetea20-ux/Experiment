@@ -196,15 +196,80 @@ This is a negative result for the current six-target-plus-two-distractor configu
 
 **Interpretation boundary:** this experiment tested internal selection among eight stored associations after eight sequential observations. It did not test language, self-generated goals or consciousness. DYN-3 remains open.
 
-## 7. Next constrained step
+## 7. Position-only distractor diagnostic (9 December 2026)
 
-Isolate whether failure is caused primarily by sequence recency / STM eviction or by interference from the extra associations. Keep all model, optimizer and training settings unchanged. Compare two position-only conditions with the same six target-eligible bindings and two distractor bindings:
+### Question
 
-1. **Distractors first:** present the two distractor bindings before the six target bindings, so the final six observations are all target-eligible.
-2. **Distractors last:** present the six target bindings before the two distractors, so two target bindings are displaced from six-slot STM and must be retained through the shared longer-term state.
+Does the six-target + two-distractor failure mainly result from STM recency/eviction, or does it persist even when all target-eligible bindings remain in the six most recent observations?
 
-Use the same three seeds, 3,600 training steps, delays 1 and 4, and all existing controls. Do not combine this with contradiction updates, longer delays, LTM/STM size changes or model-width changes.
+### Protocol
 
-The reusable runner is [worker/train_temporal_memory_distractors.py](https://github.com/nicetea20-ux/Experiment/blob/main/worker/train_temporal_memory_distractors.py); placement is selected with `--placement random|distractors_first|distractors_last`. Its generator and smoke tests are in [tests/test_temporal_memory_distractors.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_distractors.py).
+The exact repository runner inspected was `worker/train_temporal_memory_distractors.py` (blob `5fe26a0e7964ab88d885bb6bcc519dbb63f5e702`). The source-faithful local mirror preserved its episode generator, model construction, optimizer, loss, gradient clipping, observation/internal update sequence and evaluation controls.
 
-The CPU runs used a source-faithful local mirror reconstructed from inspected GitHub files; strict byte-identical checkout replay remains pending because the research container could not reach GitHub. No GitHub Actions, user PC, GPU, GGUF or production runtime was used.
+Two conditions were compared:
+
+1. **Distractors first:** two distractor bindings are presented before the six target-eligible bindings. The final six observations are all target-eligible and occupy the six STM slots.
+2. **Distractors last:** six target-eligible bindings are presented first, then two distractors. Two target bindings are displaced from the six-slot STM and must remain retrievable through the shared longer-term state.
+
+Unchanged settings:
+- 8 symbols; 6 relevant bindings + 2 distractor bindings; unique keys and values.
+- model dimension 48, STM=6, LTM=12, 4 attention heads, 1 memory layer, dropout 0.
+- batch 64; AdamW, learning rate 0.001, weight decay 0.0001; gradient clipping 1.0.
+- 3,600 optimizer steps per seed and condition; seeds 1234, 42, 2026.
+- evaluation: 1,024 held-out episodes per delay; delays 1 and 4; correct internal, frozen, zero drive, shuffled goal and reset controls.
+- CPU, Python 3.13.5, PyTorch 2.10.0+cpu, two CPU threads.
+
+The generator was sanity-checked for both placements: all eight keys and values were unique, goal keys belonged to the eligible set, goal→target mapping was preserved after permutation, and the two placement masks were correct. A two-step CPU training/evaluation smoke test also completed.
+
+### Results — distractors first
+
+Accuracy is percentage.
+
+| Seed | Delay | Correct internal | Frozen | Zero drive | Shuffled goal | Reset |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1234 | 1 | 15.63 | 15.43 | 15.33 | 15.63 | 13.28 |
+| 1234 | 4 | 17.09 | 17.38 | 17.19 | 16.80 | 14.75 |
+| 42 | 1 | 16.41 | 15.43 | 16.21 | 16.11 | 11.43 |
+| 42 | 4 | 16.99 | 18.26 | 17.48 | 17.48 | 11.91 |
+| 2026 | 1 | 18.36 | 18.16 | 18.07 | 17.97 | 11.33 |
+| 2026 | 4 | 14.45 | 16.31 | 14.75 | 15.04 | 11.91 |
+
+Mean across six seed/delay evaluations: correct internal 16.49%, frozen 16.83%, zero drive 16.50%, shuffled goal 16.50%. No consistent internal-goal advantage.
+
+### Results — distractors last
+
+| Seed | Delay | Correct internal | Frozen | Zero drive | Shuffled goal | Reset |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1234 | 1 | 16.11 | 14.75 | 16.02 | 16.11 | 11.04 |
+| 1234 | 4 | 16.41 | 17.97 | 15.92 | 16.60 | 12.11 |
+| 42 | 1 | 16.02 | 16.31 | 15.23 | 15.33 | 12.11 |
+| 42 | 4 | 18.36 | 16.11 | 17.68 | 17.29 | 14.06 |
+| 2026 | 1 | 15.82 | 16.41 | 16.60 | 15.53 | 11.33 |
+| 2026 | 4 | 15.33 | 17.48 | 14.75 | 15.33 | 11.91 |
+
+Mean across six seed/delay evaluations: correct internal 16.34%, frozen 16.50%, zero drive 16.03%, shuffled goal 16.03%. Again, no consistent internal-goal advantage.
+
+### Interpretation
+
+- **STM recency/eviction alone is not sufficient to explain the failure.** In the distractors-first condition, all six target bindings occupy the final six observations and therefore the six STM slots, yet the correct internal signal does not outperform controls.
+- Placing distractors last also fails, but does not produce a clear additional penalty relative to distractors first.
+- The current evidence points toward interference in the shared memory update / representation or a broader task-learning limitation. It does not isolate which of these is responsible.
+- Do not increase STM/LTM, model width, or change the architecture on the basis of this result. The paired LTM=12/24 comparison in section 5.3 remains the controlling capacity test; it found no reliable benefit from LTM=24.
+- DYN-3 remains **open**. The synthetic goal is still supplied by the harness; this is not autonomous goal generation or language integration.
+
+### Execution provenance
+
+The runner and core were read from the exact GitHub source blobs, then reconstructed as a source-faithful mirror in the CPU research session. The research Python container could not clone/import the repository as a byte-identical checkout. Therefore this is not claimed as a strict checkout replay. The full protocol and mathematical operations were preserved; generator invariants and smoke training were checked in the mirror. No GitHub Actions, user PC, GPU, GGUF, production runtime or SQLite schema was used.
+
+## 8. Next constrained step
+
+Move to **conflicting update / selective forgetting** on a clean associative task before adding longer internal delays:
+
+1. Store a small set of unique key/value bindings.
+2. Present a later contradictory event that changes the value associated with one key.
+3. After the contradiction, provide no new observation; use the internal goal signal to retrieve the current value for either the revised key or an unchanged key.
+4. Measure whether the revised value is retrieved and whether the old value is suppressed without destroying unrelated bindings.
+5. Compare correct internal goal, frozen state, zero drive, shuffled goal, reset and a deliberately stale/old-value control.
+6. Keep the existing core and CPU-first protocol. Start with a small number of bindings and several seeds; do not combine this with distractors, memory-size changes, model-width changes or longer delays.
+
+After a stable contradiction/update result, test longer no-input intervals, then perform the planned STM/LTM/shared-updater/temporal-transition ablations. Strict byte-identical checkout replay remains a separate reproducibility task.
