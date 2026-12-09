@@ -37,3 +37,22 @@
 ## Technical finalization error
 
 The worker encoded all observations, completed 300 optimizer steps, evaluated dev and held-out splits, wrote the checkpoint and wrote summary.json. It then failed while writing validation_report.md because the report formatter expected summary.training.seed, but the produced summary stored seed at summary.seed. The application therefore marked run.json as failed with exit code 2, even though metrics and checkpoint are present. This is a report-finalization bug, not a CUDA/model-loading/training failure. The code fix adds a backward-compatible formatter and puts seed into nested training metadata for future summaries.
+
+
+## Rerun 782 — same seed, same experiment, no independent replication
+
+**Run ID:** `20261209T202618539782Z`  
+**Artifact:** `782.zip`  
+**Artifact SHA-256:** `11b6310492a76189a7931a60b63801f229fbec72a57ae61dcfbd232bb60fdbcd`  
+**Dataset SHA-256:** `f3bd6dab391364d6948e2d4c85e313e6141f0a7aade48f6a11e0d329ca1337b8` (unchanged)  
+**Checkpoint SHA-256:** `a8deba59eaefe0dfbf599a27ca41b2d0bdfcf5a52ab0502c8da8a04dea1f38d2`  
+**Language features SHA-256:** `9696db36e6dbce3f046e35a846e7aee98bfbe77b8e45235a77a5c4760c3efe4a`  
+**Exit code:** `0`; exact checkpoint evaluation round-trip.
+
+This was a successful technical rerun/finalization of the same seed-17 pilot, not a new independent seed or replication. It retained the same dataset, configuration and weak causal metrics above. The rerun confirms the report-finalizer fix and reproducible artifact handling; it does **not** improve the scientific result, pass DYN-4B, or justify multi-seed confirmation.
+
+## Consolidated decision — 10 December 2026
+
+DYN-4B-1 is archived as a negative pilot for the specific Qwen3-1.7B-Base/HF final-hidden-to-`lm_head` residual route. The pilot did not show reliable causal use of the updated association. The initial run's report-finalizer failure and the successful same-seed rerun are separate technical events; neither changes the evaluation metrics.
+
+No additional Qwen3-1.7B training or seeds are authorized by this protocol. The next step is a no-training feasibility check on an exact target model/runtime pair, followed by a model-adapter contract. See [DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md](DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md).
