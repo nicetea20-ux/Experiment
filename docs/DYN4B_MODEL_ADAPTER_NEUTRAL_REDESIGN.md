@@ -144,7 +144,19 @@ Path B не начинать, пока Path A не оценён и не пока
 
 ### Gate 1 — target Model Identity Lock
 
-Для локального Qwen3-4B Q4 Ruadapt GGUF выполнить read-only проверку паспорта. Установить, что реально известно о файле, tokenizer/chat template, provenance и hash. Если upstream checkpoint неизвестен — записать unknown; не выдавать metadata за доказательство. Проверить точный runtime executable и build flags b12811.
+**Переиспользовать существующий инспектор, не писать новый GGUF parser.** В Workbench main уже есть `src/experiment_workbench/core/gguf_inspector.py` и UI для выбора GGUF:
+- читает GGUF v2/v3 header, metadata и tensor descriptors;
+- собирает histogram tensor type codes;
+- извлекает архитектуру, dimensions, tokenizer metadata, наличие/длину chat template, source/base/converted repository metadata, quantizer, license/language, shard hints;
+- может отдельно посчитать полный SHA-256 по явному действию;
+- не читает и не загружает tensor payload в RAM/VRAM.
+
+Его ограничения обязательны к сохранению в отчёте: `valid=true` означает, что parser разобрал header/metadata/tensor descriptors, а не что payload цел, модель загрузится или provenance истинно. Metadata links — только заявленные значения. Инспектор не устанавливает Base/Instruct/adapter происхождение без внешних источников, не проверяет tokenizer parity с HF, не подтверждает совместимость с llama.cpp и ничего не говорит о доступе к hidden states.
+
+Для локального Qwen3-4B Q4 Ruadapt GGUF выполнить read-only паспорт; полный SHA считать только после подтверждения пользователем, так как это чтение всего файла с диска. Сопоставить результаты с опубликованным source/converted repository и pinned b12811 runtime package. При неразрешимом происхождении писать `unknown/unverified`, не угадывать.
+
+Точный runtime build уже закреплён в production build script `AI_Girlfriend_Next/packaging/prepare_llama_runtime.py`: upstream tag `b12811`, release engine asset SHA-256 `60987baab09c8f7ed6858bc85cd068ab03e9b6b2e181e27ceb043273bdb0ccfb`, CUDA runtime asset SHA-256 `8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6`. Это hashes архивов, а не отдельного `llama-server.exe`; фактический runtime executable hash и `--version` должны быть считаны с установленной сборки. Скрипт извлекает `llama-server.exe`, DLL и license files; он не поставляет C API headers/import libraries. Поэтому нельзя считать, что в готовом runtime package уже есть готовый SDK для native binding.
+
 
 Это первая compatibility reference для проверки адаптера, а не окончательный выбор production-модели.
 
@@ -211,4 +223,4 @@ Path B не начинать, пока Path A не оценён и не пока
 
 ## 9. Следующий конкретный шаг
 
-Сделать **Gate 1 + Gate 2 feasibility**, начиная с точного паспорта локального GGUF и минимального no-training C API test для `llama_batch_ext_add_embd`. Не начинать обучение, не менять production app и не повторять старый HF residual experiment.
+Сделать **Gate 1 + Gate 2 feasibility**: использовать существующий GGUF inspector для паспорта локального файла, сверить фактический runtime executable, затем подготовить отдельный no-training native probe против точного b12811 API для `llama_batch_ext_add_embd`. Не начинать обучение, не менять production app и не повторять старый HF residual experiment.
