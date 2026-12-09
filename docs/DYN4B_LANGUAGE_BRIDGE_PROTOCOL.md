@@ -1,3 +1,7 @@
+> **ARCHIVED / SUPERSEDED — 10 December 2026.** This protocol describes only the historical DYN-4B-1 route built around Qwen3-1.7B-Base via Hugging Face Transformers, using a final-normalized-hidden residual immediately before `lm_head`. It is not a universal GGUF/model-adapter protocol and is not the active next step. Do not launch more seeds or further training under this protocol. Preserve its results as a negative pilot. The active design is [DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md](DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md); see also the [postmortem](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_POSTMORTEM_DYN4B_MODEL_INTERFACE.md).
+
+---
+
 # DYN-4B — двусторонняя интеграция Temporal Memory Core и языковой модели
 
 **Статус:** pilot seed 17 завершил encoding, 300 шагов обучения, dev/held-out evaluation и checkpoint round-trip. Worker завершился с exit code 2 только при записи Markdown-отчёта: функция искала training.seed, хотя сохранённая summary содержала seed на верхнем уровне. Метрики и checkpoint сохранены; веса Qwen не менялись. Исправление финализатора добавлено; результат остаётся слабым и не проходит causal gate.  
