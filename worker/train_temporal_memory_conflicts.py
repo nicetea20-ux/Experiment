@@ -53,7 +53,6 @@ def make_episode_batch(
     update_slot = torch.randint(num_pairs, (batch_size,), generator=generator, device=device)
     batch_index = torch.arange(batch_size, device=device)
     updated_keys = keys[batch_index, update_slot]
-    old_updated_values = initial_values[batch_index, update_slot]
 
     available_mask = torch.ones(batch_size, num_symbols, dtype=torch.bool, device=device)
     available_mask.scatter_(1, initial_values, False)
