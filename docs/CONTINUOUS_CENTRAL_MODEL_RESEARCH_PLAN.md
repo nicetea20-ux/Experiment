@@ -244,11 +244,13 @@ Experiment Workbench отвечает за исследование, воспр�
 - [x] Проверить 2/4/6 associations, LTM 12→24, distractors-first/last и contradictory update/selective retrieval.
 - [x] Зафиксировать результаты и отрицательные исходы в reports; конфликтный harness прошёл свои unit tests (3 passed) и multi-seed test.
 - [x] Проверить задержку до 8 последовательных внутренних переходов на неизменённой конфликтной задаче; см. [DYN3_LONG_DELAY_CONFLICT_RESULTS.md](DYN3_LONG_DELAY_CONFLICT_RESULTS.md). Задержки выше 8 ещё не проверялись.
-- [ ] Выполнить раздельные ablations STM, LTM, shared updater и temporal transition/internal drive.
+- [x] Выполнить первый inference-time component-ablation pass: STM persistence, LTM persistence, cross-compartment exchange и explicit time transition на тех же обученных весах. См. [DYN3_COMPONENT_ABLATION_RESULTS.md](DYN3_COMPONENT_ABLATION_RESULTS.md). Это не сравнение заново обученных архитектур.
 - [ ] Повторить tests/CLI из полного checkout GitHub main, а не только source-faithful mirror отдельных blob-файлов.
 - [ ] Подтвердить совместимость в managed Workbench Python 3.11 / PyTorch 2.11.0.
 
 **Long-delay extension:** delay 8 выполнен на трёх seed; internal mode показал 98.46% по изменённому ключу и 92.47% по неизменённому, old-value rate 1.47%. Это остаётся узким synthetic результатом и не закрывает общий gate. См. [отчёт delay 8](DYN3_LONG_DELAY_CONFLICT_RESULTS.md).
+
+**Component-ablation extension:** при delay 8 отключение STM persistence, LTM persistence или cross-compartment exchange снизило retrieval почти до chance; отключение explicit time transition ухудшило результат, но оставило часть функции за счёт shared memory updater. Это inference-time вмешательство в обученные веса; см. [component ablation report](DYN3_COMPONENT_ABLATION_RESULTS.md). Отдельно переобученные абляционные архитектуры не сравнивались.
 
 **Ключевые ограничения результата:** distractor robustness не подтверждена; goal пока подаётся synthetic harness; conflicting update доказывает корректный retrieval на маленькой задаче, а не физическое стирание старого следа. Это не доказывает автономную генерацию целей, языковую интеграцию или субъективный опыт.
 
