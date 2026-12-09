@@ -69,3 +69,56 @@ def test_invalid_task_configuration_is_rejected():
         training.make_episode_batch(
             4, 4, 4, generator=generator, device=torch.device("cpu")
         )
+
+
+
+def test_checkpoint_round_trip_reproduces_evaluation_without_training(tmp_path):
+    checkpoint_path = tmp_path / "dyn3_core.pt"
+    trained = training.train(
+        steps=2,
+        batch_size=16,
+        num_symbols=4,
+        num_pairs=2,
+        max_delay_steps=2,
+        seed=23,
+        device_name="cpu",
+        evaluation_batches=2,
+        checkpoint_output=checkpoint_path,
+    )
+
+    assert checkpoint_path.exists()
+    assert trained["checkpoint_path"] == str(checkpoint_path)
+
+    evaluated = training.evaluate_checkpoint(checkpoint_path)
+    assert evaluated["mode"] == "evaluation_only"
+    assert evaluated["seed"] == 23
+    assert evaluated["evaluation"] == trained["evaluation"]
+
+    core, readout, metadata = training.load_checkpoint(checkpoint_path)
+    assert metadata["format_version"] == training.CHECKPOINT_FORMAT_VERSION
+    assert metadata["training"]["steps"] == 2
+    assert not core.training
+    assert not readout.training
+
+
+def test_checkpoint_rejects_unsupported_format_version(tmp_path):
+    checkpoint_path = tmp_path / "valid.pt"
+    invalid_path = tmp_path / "invalid_version.pt"
+    training.train(
+        steps=1,
+        batch_size=8,
+        num_symbols=4,
+        num_pairs=2,
+        max_delay_steps=1,
+        seed=29,
+        device_name="cpu",
+        evaluation_batches=1,
+        checkpoint_output=checkpoint_path,
+    )
+
+    payload = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    payload["format_version"] = training.CHECKPOINT_FORMAT_VERSION + 1
+    torch.save(payload, invalid_path)
+
+    with pytest.raises(ValueError, match="Unsupported.*format_version"):
+        training.load_checkpoint(invalid_path)
