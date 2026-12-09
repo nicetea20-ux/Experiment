@@ -173,6 +173,10 @@ class TemporalMemoryCore(nn.Module):
             raise ValueError("batch_size must be positive")
         parameter = self.initial_active
         target_device = parameter.device if device is None else torch.device(device)
+        if target_device != parameter.device:
+            raise ValueError(
+                "device must match the module parameters; convert the module with core.to(device=...)."
+            )
         target_dtype = parameter.dtype if dtype is None else dtype
         if target_dtype != parameter.dtype:
             raise ValueError(
