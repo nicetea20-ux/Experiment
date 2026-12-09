@@ -12,6 +12,7 @@ import argparse
 import json
 import random
 import time
+from pathlib import Path
 from typing import Any
 
 import torch
@@ -193,6 +194,177 @@ def evaluate(
     return result
 
 
+
+CHECKPOINT_FORMAT_VERSION = 1
+
+
+def save_checkpoint(
+    path: str | Path,
+    core: TemporalMemoryCore,
+    readout: nn.Module,
+    *,
+    architecture: dict[str, Any],
+    training: dict[str, Any],
+) -> str:
+    """Save trained weights and their reconstruction metadata as a portable bundle.
+
+    Optimizer state and training history are intentionally omitted: this checkpoint
+    is for repeatable inference/evaluation, not for resuming optimizer momentum.
+    """
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".tmp")
+    checkpoint = {
+        "format_version": CHECKPOINT_FORMAT_VERSION,
+        "architecture": dict(architecture),
+        "training": dict(training),
+        "core_signature": core.initialize_state(batch_size=1).signature,
+        "core_state_dict": {
+            name: value.detach().to(device="cpu", copy=True)
+            for name, value in core.state_dict().items()
+        },
+        "readout_state_dict": {
+            name: value.detach().to(device="cpu", copy=True)
+            for name, value in readout.state_dict().items()
+        },
+    }
+    try:
+        torch.save(checkpoint, temporary)
+        temporary.replace(destination)
+    except Exception:
+        if temporary.exists():
+            temporary.unlink()
+        raise
+    return str(destination)
+
+
+def load_checkpoint(
+    path: str | Path,
+    *,
+    device_name: str = "cpu",
+) -> tuple[TemporalMemoryCore, nn.Module, dict[str, Any]]:
+    """Load a checkpoint without executing arbitrary pickle objects."""
+    if device_name.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is not available")
+    device = torch.device(device_name)
+    payload = torch.load(Path(path), map_location=device, weights_only=True)
+    if not isinstance(payload, dict):
+        raise ValueError("Checkpoint root must be a mapping")
+    if payload.get("format_version") != CHECKPOINT_FORMAT_VERSION:
+        raise ValueError("Unsupported conflict-runner checkpoint format_version")
+
+    architecture = payload.get("architecture")
+    training = payload.get("training")
+    if not isinstance(architecture, dict) or not isinstance(training, dict):
+        raise ValueError("Checkpoint is missing architecture or training metadata")
+
+    expected_architecture_keys = {
+        "num_symbols", "input_dim", "drive_dim", "model_dim", "stm_slots",
+        "ltm_slots", "num_heads", "memory_layers", "dropout", "min_time_constant",
+    }
+    if set(architecture) != expected_architecture_keys:
+        raise ValueError("Checkpoint architecture metadata is incomplete or unknown")
+    integer_fields = (
+        "num_symbols", "input_dim", "drive_dim", "model_dim", "stm_slots",
+        "ltm_slots", "num_heads", "memory_layers",
+    )
+    if any(
+        not isinstance(architecture[name], int) or architecture[name] <= 0
+        for name in integer_fields
+    ):
+        raise ValueError("Checkpoint architecture contains invalid dimensions")
+    if architecture["input_dim"] != architecture["num_symbols"] * 2 + 1:
+        raise ValueError("Checkpoint input_dim does not match num_symbols")
+    if architecture["drive_dim"] != architecture["num_symbols"]:
+        raise ValueError("Checkpoint drive_dim does not match num_symbols")
+
+    required_training_fields = {
+        "seed", "steps", "batch_size", "num_pairs", "max_delay_steps",
+        "learning_rate", "evaluation_batches", "optimizer", "weight_decay",
+    }
+    if not required_training_fields.issubset(training):
+        raise ValueError("Checkpoint training metadata is incomplete")
+    for name in ("steps", "batch_size", "num_pairs", "max_delay_steps", "evaluation_batches"):
+        if not isinstance(training[name], int) or training[name] <= 0:
+            raise ValueError(f"Checkpoint training field {name} is invalid")
+    if training["num_pairs"] >= architecture["num_symbols"]:
+        raise ValueError("Checkpoint num_pairs is incompatible with num_symbols")
+
+    core_config = {
+        name: architecture[name]
+        for name in (
+            "input_dim", "drive_dim", "model_dim", "stm_slots", "ltm_slots",
+            "num_heads", "memory_layers", "dropout", "min_time_constant",
+        )
+    }
+    core = TemporalMemoryCore(**core_config).to(device)
+    if payload.get("core_signature") != core.initialize_state(batch_size=1).signature:
+        raise ValueError("Checkpoint core signature does not match its architecture")
+    readout = nn.Linear(architecture["model_dim"], architecture["num_symbols"]).to(device)
+
+    try:
+        core.load_state_dict(payload["core_state_dict"], strict=True)
+        readout.load_state_dict(payload["readout_state_dict"], strict=True)
+    except (KeyError, RuntimeError, TypeError) as error:
+        raise ValueError("Checkpoint weights do not match the declared architecture") from error
+
+    core.eval()
+    readout.eval()
+    metadata = {
+        "format_version": payload["format_version"],
+        "architecture": architecture,
+        "training": training,
+        "core_signature": payload["core_signature"],
+    }
+    return core, readout, metadata
+
+
+def evaluate_checkpoint(
+    path: str | Path,
+    *,
+    num_batches: int | None = None,
+    batch_size: int | None = None,
+    device_name: str = "cpu",
+) -> dict[str, Any]:
+    """Run the saved model in evaluation-only mode; no optimizer or training loop."""
+    core, readout, metadata = load_checkpoint(path, device_name=device_name)
+    architecture = metadata["architecture"]
+    training = metadata["training"]
+    evaluation_batch_count = (
+        training["evaluation_batches"] if num_batches is None else num_batches
+    )
+    evaluation_batch_size = training["batch_size"] if batch_size is None else batch_size
+    if evaluation_batch_count <= 0 or evaluation_batch_size <= 0:
+        raise ValueError("num_batches and batch_size must be positive")
+
+    device = torch.device(device_name)
+    delays = sorted({1, training["max_delay_steps"]})
+    evaluation = {
+        f"delay_{delay}": evaluate(
+            core,
+            readout,
+            num_batches=evaluation_batch_count,
+            batch_size=evaluation_batch_size,
+            num_symbols=architecture["num_symbols"],
+            num_pairs=training["num_pairs"],
+            delay_steps=delay,
+            seed=training["seed"] + 100 + delay,
+            device=device,
+        )
+        for delay in delays
+    }
+    return {
+        "experiment": "DYN-3 contradictory update and selective forgetting",
+        "mode": "evaluation_only",
+        "checkpoint_path": str(Path(path)),
+        "seed": training["seed"],
+        "device": str(device),
+        "batch_size": evaluation_batch_size,
+        "evaluation_batches": evaluation_batch_count,
+        "evaluation": evaluation,
+    }
+
+
 def train(
     *,
     steps: int = 1200,
@@ -204,6 +376,7 @@ def train(
     device_name: str = "cpu",
     learning_rate: float = 1e-3,
     evaluation_batches: int = 16,
+    checkpoint_output: str | Path | None = None,
 ) -> dict[str, Any]:
     if steps <= 0 or batch_size <= 0 or evaluation_batches <= 0:
         raise ValueError("steps, batch_size and evaluation_batches must be positive")
@@ -217,15 +390,28 @@ def train(
     torch.manual_seed(seed)
     generator = torch.Generator(device=device).manual_seed(seed + 1)
 
+    architecture = {
+        "num_symbols": num_symbols,
+        "input_dim": num_symbols * 2 + 1,
+        "drive_dim": num_symbols,
+        "model_dim": 48,
+        "stm_slots": 6,
+        "ltm_slots": 12,
+        "num_heads": 4,
+        "memory_layers": 1,
+        "dropout": 0.0,
+        "min_time_constant": 1e-3,
+    }
     core = TemporalMemoryCore(
-        input_dim=num_symbols * 2 + 1,
-        drive_dim=num_symbols,
-        model_dim=48,
-        stm_slots=6,
-        ltm_slots=12,
-        num_heads=4,
-        memory_layers=1,
-        dropout=0.0,
+        input_dim=architecture["input_dim"],
+        drive_dim=architecture["drive_dim"],
+        model_dim=architecture["model_dim"],
+        stm_slots=architecture["stm_slots"],
+        ltm_slots=architecture["ltm_slots"],
+        num_heads=architecture["num_heads"],
+        memory_layers=architecture["memory_layers"],
+        dropout=architecture["dropout"],
+        min_time_constant=architecture["min_time_constant"],
     ).to(device)
     readout = nn.Linear(core.model_dim, num_symbols).to(device)
     parameters = list(core.parameters()) + list(readout.parameters())
@@ -278,7 +464,7 @@ def train(
         )
         for delay in (1, max_delay_steps)
     }
-    return {
+    result = {
         "experiment": "DYN-3 contradictory update and selective forgetting",
         "seed": seed,
         "device": str(device),
@@ -296,33 +482,74 @@ def train(
             "A successful result would not by itself establish general cognitive function.",
         ],
     }
+    if checkpoint_output is not None:
+        checkpoint_training = {
+            "seed": seed,
+            "steps": steps,
+            "batch_size": batch_size,
+            "num_pairs": num_pairs,
+            "max_delay_steps": max_delay_steps,
+            "learning_rate": learning_rate,
+            "evaluation_batches": evaluation_batches,
+            "optimizer": "AdamW",
+            "weight_decay": 1e-4,
+        }
+        result["checkpoint_path"] = save_checkpoint(
+            checkpoint_output,
+            core,
+            readout,
+            architecture=architecture,
+            training=checkpoint_training,
+        )
+    return result
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--steps", type=int, default=1200)
-    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--num-symbols", type=int, default=4)
     parser.add_argument("--num-pairs", type=int, default=2)
     parser.add_argument("--max-delay-steps", type=int, default=4)
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--learning-rate", type=float, default=1e-3)
-    parser.add_argument("--evaluation-batches", type=int, default=16)
+    parser.add_argument("--evaluation-batches", type=int, default=None)
     parser.add_argument("--output", type=str, default=None)
+    parser.add_argument("--checkpoint-output", type=str, default=None)
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default=None,
+        help="Evaluate a saved checkpoint without running training.",
+    )
     args = parser.parse_args()
 
-    result = train(
-        steps=args.steps,
-        batch_size=args.batch_size,
-        num_symbols=args.num_symbols,
-        num_pairs=args.num_pairs,
-        max_delay_steps=args.max_delay_steps,
-        seed=args.seed,
-        device_name=args.device,
-        learning_rate=args.learning_rate,
-        evaluation_batches=args.evaluation_batches,
-    )
+    if args.checkpoint and args.checkpoint_output:
+        parser.error("--checkpoint and --checkpoint-output cannot be used together")
+
+    if args.checkpoint:
+        result = evaluate_checkpoint(
+            args.checkpoint,
+            num_batches=args.evaluation_batches,
+            batch_size=args.batch_size,
+            device_name=args.device,
+        )
+    else:
+        result = train(
+            steps=args.steps,
+            batch_size=64 if args.batch_size is None else args.batch_size,
+            num_symbols=args.num_symbols,
+            num_pairs=args.num_pairs,
+            max_delay_steps=args.max_delay_steps,
+            seed=args.seed,
+            device_name=args.device,
+            learning_rate=args.learning_rate,
+            evaluation_batches=(
+                16 if args.evaluation_batches is None else args.evaluation_batches
+            ),
+            checkpoint_output=args.checkpoint_output,
+        )
     serialized = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output:
         from pathlib import Path
