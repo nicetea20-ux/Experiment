@@ -19,6 +19,9 @@ def test_history_is_not_repeated_in_the_query() -> None:
     rows = generate_split("held_out", 20, 123)
     for row in rows:
         assert len(row["history"]) == 3
+        assert set(row["template_ids"]) == {
+            "first_event", "second_event", "correction", "query"
+        }
         assert all(event not in row["query"] for event in row["history"])
 
 

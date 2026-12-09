@@ -196,7 +196,7 @@ def preflight_model(model_path: Path, output: Path) -> dict[str, Any]:
         "choice_token_ids": [token_a, token_b],
     }
     can_run = free_vram >= required_vram and (
-        available_ram is None or available_ram >= required_ram
+        available_ram is not None and available_ram >= required_ram
     )
     result = {
         "status": "ready" if can_run else "insufficient_resources",

@@ -37,7 +37,7 @@ DYN-4A показал на узкой synthetic retrieval task, что episode-s
 - вопросом об обновлённой связи;
 - вопросом о неизменённой связи.
 
-Формулировки, имена/объекты и значения варьируются. Held-out split использует отдельные комбинации и отложенные перефразирования; его нельзя использовать при подборе параметров.
+Формулировки варьируются внутри общей версионированной группы шаблонов; held-out split использует непересекающиеся project identifiers и новые комбинации значений. Это не тест на полностью невиданные синтаксические перефразирования: отдельный unseen-paraphrase split будет добавлен после первого pilot.
 
 ### Language → Core
 
@@ -82,7 +82,7 @@ Qwen weights остаются frozen. Adapter/Core обучаются на train
 - old-value rate для обновлённой связи;
 - разница Core-conditioned vs no-Core baseline на тех же примерах;
 - парный разрыв между correct state и каждым state/history control;
-- breakdown по перефразированию и типу события;
+- breakdown по template IDs и типу целевой связи;
 - runtime, peak VRAM/RAM, cache size и время кодирования/обучения/оценки.
 
 **DYN-4B-1 pilot не закрывает DYN-4B.** До основного multi-seed прогона проверить, что:
@@ -90,7 +90,7 @@ Qwen weights остаются frozen. Adapter/Core обучаются на train
 2. обе языковые стороны технически подключены;
 3. обучение не меняет веса Qwen;
 4. correct state даёт измеримый paired gain над no-Core и controls;
-5. эффект сохраняется на held-out перефразированиях.
+5. эффект сохраняется на held-out комбинациях объектов и значений; unseen paraphrases проверяются отдельным последующим набором.
 
 Если pilot показывает сигнал, preregister отдельный multi-seed confirmation с неизменными hyperparameters и immutable held-out set. Не подбирать параметры по test split.
 

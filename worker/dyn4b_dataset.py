@@ -97,6 +97,12 @@ def generate_split(name: str, size: int, seed: int) -> list[dict[str, Any]]:
                 "project": target_project,
                 "correct_value": correct_value,
                 "options": options,
+                "template_ids": {
+                    "first_event": event_style,
+                    "second_event": event_style,
+                    "correction": update_style,
+                    "query": query_style,
+                },
             }
         )
 

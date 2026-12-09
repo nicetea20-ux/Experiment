@@ -1664,12 +1664,23 @@ class ExperimentWorkbench(tk.Tk):
                 needed_vram = float(
                     payload.get("estimated_required_vram_bytes", 0)
                 ) / (1024**3)
+                available_ram = payload.get("available_ram_bytes")
+                free_ram = (
+                    float(available_ram) / (1024**3)
+                    if available_ram is not None else None
+                )
+                required_ram = float(payload.get("required_ram_bytes", 0)) / (1024**3)
+                ram_status = (
+                    f"{free_ram:.2f} GiB / минимум {required_ram:.2f} GiB"
+                    if free_ram is not None else "не удалось определить"
+                )
                 messagebox.showwarning(
                     "DYN-4B-1 · недостаточно ресурсов",
                     "Preflight не разрешил загрузку модели. Веса Qwen не загружались.\n\n"
                     f"GPU: {payload.get('gpu', 'не определён')}\n"
                     f"Свободная VRAM: {free_vram:.2f} GiB\n"
-                    f"Оценочный резерв: {needed_vram:.2f} GiB\n\n"
+                    f"Оценочный резерв VRAM: {needed_vram:.2f} GiB\n"
+                    f"Свободная RAM: {ram_status}\n\n"
                     "Закрой ресурсоёмкие приложения и повтори preflight. "
                     f"Отчёт сохранён здесь:\n{output}",
                 )
@@ -1682,8 +1693,9 @@ class ExperimentWorkbench(tk.Tk):
         ) / (1024**3)
         weight_gib = float(profile.get("weight_bytes_total", 0)) / (1024**3)
         available_ram = payload.get("available_ram_bytes")
+        required_ram = float(payload.get("required_ram_bytes", 0)) / (1024**3)
         ram_text = (
-            f"{float(available_ram) / (1024**3):.2f} GiB"
+            f"{float(available_ram) / (1024**3):.2f} GiB / минимум {required_ram:.2f} GiB"
             if available_ram is not None else "не удалось определить"
         )
         confirmed = messagebox.askyesno(
