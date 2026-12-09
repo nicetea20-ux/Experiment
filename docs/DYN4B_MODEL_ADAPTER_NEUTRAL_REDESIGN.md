@@ -102,7 +102,9 @@ GGUF passport — только identity/metadata preflight. Он не подтв
 - [tools/server/README-dev.md at b12811](https://github.com/ggml-org/llama.cpp/blob/b12811/tools/server/README-dev.md) прямо относит expose intermediate activations via API к out-of-scope; документ предупреждает, что `eval_callback` не является стабильным решением и не предназначен для multi-sequence setup.
 - [include/llama.h at b12811](https://github.com/ggml-org/llama.cpp/blob/b12811/include/llama.h) предоставляет `llama_set_embeddings_layer_inp(ctx, layer, true)` и `llama_get_embeddings_layer_inp(ctx, layer)`. Это путь захвата layer input для диагностики; setter включает capture, а не записывает произвольный новый hidden state обратно в слой.
 - Тот же C API предоставляет `llama_batch_ext_add_embd(...)`: входной элемент может быть задан внешним input embedding вместо обычного token ID. [llama-graph.cpp at b12811](https://github.com/ggml-org/llama.cpp/blob/b12811/src/llama-graph.cpp) показывает, как такой embedding подаётся в начальный embedding input графа. Это кандидат на soft-prefix / virtual-token conditioning, а не arbitrary layer injection.
-- `llama_batch_ext_set_embd_state(...)` не является универсальным state hook. Реализация [llama-context.cpp at b12811](https://github.com/ggml-org/llama.cpp/blob/b12811/src/llama-context.cpp) ограничивает поддержку state-row путём на стороне контекста MTP; нельзя считать его общим интерфейсом для стандартной Qwen3 causal model.
+- `llama_batch_ext_set_embd_state(...)` — отдельный architecture/context-specific дополнительный state input, а не произвольный общий hook. Заголовок b12811 перечисляет примеры контекстов, которые его используют: MTP, Qwen3-VL deepstack и LiliCorr; реальный граф задаёт ожидаемую ширину state. Для обычной Qwen3 causal context этот путь не считать доступным, пока прямой тест не докажет обратное.
+- Не путать его с `llama_batch_ext_set_embd_state_row(...)` + `llama_set_ctx_state_src(...)`: это иной механизм, читающий state rows из `h_nextn` device buffer. В [llama-context.cpp at b12811](https://github.com/ggml-org/llama.cpp/blob/b12811/src/llama-context.cpp) `supports_state_row()` возвращает false вне `LLAMA_CONTEXT_TYPE_MTP`, и дополнительно проверяет размер буфера и backend compatibility.
+- Отдельно `llama_batch_ext_add_embd_row(...)` берёт строки layer-input device buffer другого контекста; header требует DFlash/DSpark decoder context и соответствующий layer-input buffer. Это тоже не general-purpose Qwen3 hook.
 - `llama_get_embeddings_ith` выдаёт выходные token embeddings; это не равнозначно доступу к любому промежуточному слою.
 
 **Вывод по b12811:** стабильного универсального публичного API для произвольного read/write внутреннего слоя или residual перед `lm_head` мы не подтвердили. При этом имеется реальный низкоуровневый input-embedding path для внешнего вектора; его работоспособность для конкретного GGUF/Qwen3 ещё нужно проверить. Нельзя объявлять ни «интеграция невозможна», ни «всё уже поддерживается».
@@ -218,7 +220,7 @@ Path B не начинать, пока Path A не оценён и не пока
 - Не переносить adapters, hidden states, projections, layer sites, token IDs или thresholds между профилями без exact validation.
 - Не считать GGUF passport достаточным для adapter compatibility.
 - Не считать HTTP embeddings endpoint arbitrary layer access.
-- Не использовать experimental/specialized MTP state API как general-purpose Core hook.
+- Не использовать architecture-specific state inputs, MTP-only state-row API или DFlash/DSpark embedding-row API как general-purpose Core hook.
 - Не встраивать Core в production и не менять v0.2.1, SQLite schema v2, llama-server runtime, release assets или workflows без отдельного ADR и явного решения владельца.
 
 ## 9. Следующий конкретный шаг
