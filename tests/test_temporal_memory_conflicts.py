@@ -1,4 +1,6 @@
 import importlib
+import subprocess
+import sys
 
 import pytest
 
@@ -124,3 +126,19 @@ def test_checkpoint_rejects_unsupported_format_version(tmp_path):
 
     with pytest.raises(ValueError, match="Unsupported.*format_version"):
         training.load_checkpoint(invalid_path)
+
+
+
+def test_runner_can_be_executed_by_file_path_outside_repository_root(tmp_path):
+    runner_path = training.__file__
+    result = subprocess.run(
+        [sys.executable, runner_path, "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--checkpoint-output" in result.stdout
+    assert "--checkpoint" in result.stdout
