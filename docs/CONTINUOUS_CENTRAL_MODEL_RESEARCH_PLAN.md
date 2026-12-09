@@ -215,23 +215,23 @@ Experiment Workbench отвечает за исследование, воспр�
 
 ### DYN-2 — baseline модели и оборудования
 
-**Спецификация:** [DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md). Read-only прототип GGUF inspector и UI находится в ветке `feat/gguf-model-fingerprint-20261208`. 10/10 синтетических parser-тестов прошли на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов прошли. Целевой Python 3.11, Windows build и реальный production GGUF ещё не проверены.
+**Спецификация:** [DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md). Read-only GGUF inspector и UI находятся в Experiment main после merge commit 71dc526. Research CI (Python 3.11/Ruff/pytest) и Windows portable build успешно прошли; пользователь запустил паспорт на реальном Ruadapt GGUF.
 
 - [x] Подготовить спецификацию паспорта GGUF: поля идентичности, provenance, архитектуры, tokenizer/template, quantization, tensor types и границы доказательности.
 - [x] Подготовить read-only parser GGUF v2/v3, который читает metadata и tensor descriptors без загрузки tensor payload.
 - [x] Подключить в Workbench отдельный выбор GGUF-файла и просмотр metadata; не включать GGUF в HF-only MOT-EXP1 worker.
 - [x] Добавить отдельную подтверждаемую background-операцию SHA-256; быстрый metadata scan не читает весь файл.
 - [x] Установить, какие metadata не доказывают точное происхождение Base/Instruct/adaptation, и какие внешние проверки нужны.
-- [x] Выполнить 10 синтетических parser-тестов на временной копии под CPython 3.13.5; `py_compile` parser/tests и AST-проверка изменённых UI-методов прошли.
-- [ ] Выполнить Ruff/full test suite под целевым Python 3.11 и проверить packaged Windows build.
-- [ ] Проверить inspector на реальном Qwen3-4B Q4 Ruadapt GGUF и сопоставить вывод с независимым GGUF reader.
-- [ ] Установить точный upstream checkpoint/revision, происхождение GGUF, tokenizer, chat template, hash и параметры runtime.
+- [x] Выполнить 10 синтетических parser-тестов; затем успешно пройти Research CI под Python 3.11/Ruff/pytest и собрать Windows portable build.
+- [x] Проверить inspector на реальном Qwen3-4B Q4 Ruadapt GGUF; пользователь получил паспорт и полный SHA-256.
+- [ ] Установить точный upstream checkpoint/revision и conversion provenance: полученный пользователем SHA не совпадает с опубликованным Q4_K_M файлом RefalMachine, поэтому байтовая идентичность не подтверждена.
 - [ ] Сохранить Qwen3-1.7B-Base в Workbench как лёгкую тестовую модель для проверки методик, не считать её production-эквивалентом.
 - [ ] Подготовить воспроизводимый профиль RTX 4060 / RAM 16 GB / Windows 10.
 - [ ] Измерить baseline памяти, CPU/GPU, энергии и поведения в выбранной игре.
-- [ ] Зафиксировать критерии безопасного ресурсного резерва до выбора production-кандидата.
+- [ ] Зафиксировать критерии безопасного ресурсного резерва до финального допуска целевой конфигурации.
 
-**Gate DYN:** воспроизводимый профиль текущей production-модели полезен для сопоставления и финального hardware baseline. Он не блокирует NC1 source search, shortlist или первичную проверку других Base-кандидатов. Перед финальным допуском выбранной конфигурации всё равно нужны точный профиль модели/backend и измеренный baseline ресурсов на целевом ПК.
+**Gate DYN:** профиль Ruadapt и оборудования нужен как контрольная точка для окончательной ресурсной оценки. Он не блокирует NC1 source search, shortlist или первичное сравнение других моделей. NC1 может начинаться и продолжаться независимо; перед финальным допуском выбранной конфигурации потребуются её точный профиль/backend и реальные измерения на целевом ПК.
+
 ### DYN-3 — проверка существующих механизмов
 
 - [ ] Создать отдельные минимальные тесты для наиболее перспективных архитектур без изменения AI Girlfriend Next.
@@ -278,7 +278,7 @@ Experiment Workbench отвечает за исследование, воспр�
 
 - [ ] Реализовать только после принятого ADR и успешного локального ресурсного теста.
 - [ ] Сохранить единый Model Profile и единый центральный источник когнитивного состояния.
-- [ ] Интегрировать в отдельную ветку; не менять v0.2.1, SQLite schema v2 и стабильный Engine без отдельного согласования.
+- [ ] Разрабатывать экспериментальную интеграцию на main, не изменяя stable v0.2.1, SQLite schema v2 и production Engine без отдельного согласования.
 - [ ] Провести длительный тест непрерывности, восстановления после сбоя, событий, памяти, идентичности и пользовательского приоритета.
 - [ ] Не считать production-ready до повторения всех функциональных и ресурсных проверок.
 
