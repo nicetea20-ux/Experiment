@@ -97,7 +97,7 @@
 | Кандидат | Механизм состояния | Русский | Base | Runtime / format | Основной вопрос |
 |---|---|---|---|---|---|
 | Qwen3.5-2B | Gated DeltaNet + Gated Attention | Широкое покрытие семейства; exact Base test нужен | Да | Transformers; third-party GGUF; latest llama.cpp conversion | Даёт ли hybrid state нужную динамику без слишком дорогого цикла? |
-| RWKV7-G1l-1.5B | Attention-free recurrent state | Exact checkpoint не подтверждён | Да | Transformers; community GGUF; documented llama.cpp Windows path | Насколько хорош русский и можно ли удобно поддерживать persistent state? |
+| RWKV7-G1l-1.5B-20261031 | Attention-free recurrent state | Exact checkpoint не подтверждён | Да | Transformers; community GGUF; documented llama.cpp Windows path | Насколько хорош русский и можно ли удобно поддерживать persistent state? |
 | Falcon-H1-1.5B | Mamba + Transformer | Русский указан в 18-language family coverage | Да | Transformers / vLLM / TII llama.cpp library; community GGUF | Какая реализация стабильна на Windows/CUDA и какова цена состояния? |
 | LFM2.5-2.6B | Short convolution + GQA | Русский указан в 16 языках | Да | Official GGUF / llama.cpp / Windows guidance | Насколько Base пригоден после лёгкой адаптации и каков реальный thermal/power profile? |
 
