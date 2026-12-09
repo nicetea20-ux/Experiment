@@ -19,6 +19,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from dyn4b_dataset import DATASET_VERSION, generate_dataset
+from qwen3_model_access import get_qwen3_transformer_body
 from temporal_memory_core import TemporalMemoryCore, TemporalMemoryState
 
 
@@ -232,7 +233,7 @@ def _encode_features(
 ) -> dict[str, np.ndarray]:
     import torch
 
-    base_model = model.get_base_model()
+    base_model = get_qwen3_transformer_body(model)
     unique_texts = list(dict.fromkeys(texts))
     features: dict[str, np.ndarray] = {}
     base_model.eval()
@@ -553,7 +554,7 @@ def run_experiment(model_path: Path, output: Path, seed: int = 17) -> dict[str, 
     for parameter in model.parameters():
         parameter.requires_grad_(False)
 
-    base_model = model.get_base_model()
+    base_model = get_qwen3_transformer_body(model)
     output_head = model.get_output_embeddings()
     if output_head is None or not hasattr(output_head, "weight"):
         raise RuntimeError("У модели не найден совместимый output embedding / lm_head.")

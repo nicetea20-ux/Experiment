@@ -1,6 +1,6 @@
 # DYN-4B — двусторонняя интеграция Temporal Memory Core и языковой модели
 
-**Статус:** протокол подготовки DYN-4B-1; эксперимент ещё не запускался.  
+**Статус:** первый запуск DYN-4B-1 остановился после загрузки frozen Qwen из-за несовместимого вызова get_base_model(); метрик обучения нет, веса Qwen не менялись. Код исправлен, повторный запуск ждёт новой сборки.  
 **Лабораторная модель:** имеющаяся локальная **Qwen3-1.7B-Base** в Experiment Workbench. Это временный language probe, не production candidate.  
 **Production AI Girlfriend Next:** не изменяется.
 
@@ -37,7 +37,7 @@ DYN-4A показал на узкой synthetic retrieval task, что episode-s
 - вопросом об обновлённой связи;
 - вопросом о неизменённой связи.
 
-Формулировки варьируются внутри общей версионированной группы шаблонов; held-out split использует непересекающиеся project identifiers и новые комбинации значений. Это не тест на полностью невиданные синтаксические перефразирования: отдельный unseen-paraphrase split будет добавлен после первого pilot.
+Тип целевой связи случайно перемешивается между сценариями, поэтому не кодируется индексом строки. Оба project identifier создаются независимыми случайными шаблонами одинакового формата без суффиксов или иных маркеров экспериментальной роли. Held-out split использует непересекающиеся identifiers и новые комбинации значений. Формулировки варьируются внутри общей версионированной группы шаблонов; это пока не тест на полностью невиданные синтаксические перефразирования, и такой набор остаётся отдельной последующей проверкой.
 
 ### Language → Core
 
@@ -124,7 +124,7 @@ Checkpoint reload должен давать exact evaluation metric match. Ав�
 **Статус:** DYN-4B-1 worker, deterministic dataset generator и GUI integration добавлены в Workbench main; фактический GPU pilot ещё не запускался.
 
 Текущая конфигурация первого pilot:
-- train/dev/held-out: **128 / 32 / 64** synthetic episodes;
+- train/dev/held-out: **128 / 32 / 64** synthetic episodes (dataset v2);
 - training seed **17**, **300 steps**, batch **16**, AdamW learning rate **0.001**;
 - Core: input_dim = selected model hidden_size, model_dim **48**, STM **6**, LTM **12**, 4 attention heads;
 - bridge: query projection to 48 dimensions, residual adapter bottleneck **128**;
@@ -133,7 +133,7 @@ Checkpoint reload должен давать exact evaluation metric match. Ав�
 
 Вкладка «Эксперименты» содержит действие **DYN-4B-1**. Оно сначала запускает preflight: проверяет локальный Qwen3 config/tokenizer, model file inventory, CUDA, свободную VRAM и системную RAM без загрузки model weights. При недостатке ресурсов запуск блокируется. После успешного preflight приложение отдельно показывает профиль и запрашивает подтверждение на фактическую загрузку Qwen и pilot.
 
-Worker использует `local_files_only=True`, `trust_remote_code=False`, замораживает все параметры Qwen и проверяет эквивалентность стандартного logits path и base-model → final hidden → output-head path. Если output path не подтверждается, pilot завершается без применения несовместимого hook. Checkpoint содержит только Core и bridge; языковые веса не копируются и не меняются.
+Worker использует `local_files_only=True`, `trust_remote_code=False`, получает Qwen3 decoder body через атрибут model, замораживает все параметры Qwen и проверяет эквивалентность стандартного logits path и base-model → final hidden → output-head path. Если output path не подтверждается, pilot завершается без применения несовместимого hook. Checkpoint содержит только Core и bridge; языковые веса не копируются и не меняются.
 
 Это одно-seed pilot для проверки работоспособности обеих сторон моста. Даже успешный результат не закрывает DYN-4B: после review потребуется неизменный multi-seed confirmation и дополнительные русскоязычные scenario families. Не подбирать параметры по held-out split.
 

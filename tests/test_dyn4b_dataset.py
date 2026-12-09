@@ -7,12 +7,33 @@ def test_dataset_splits_are_deterministic_and_balanced() -> None:
     first = generate_dataset()
     second = generate_dataset()
     assert first == second
-    assert first["dataset_version"] == DATASET_VERSION
+    assert first["dataset_version"] == DATASET_VERSION == "dyn4b_conflicting_memory_ru_v2"
     for name in ("train", "dev", "held_out"):
         rows = first[name]
         assert len(rows) % 2 == 0
         assert sum(row["target_kind"] == "updated" for row in rows) == len(rows) // 2
         assert sum(row["target_kind"] == "unchanged" for row in rows) == len(rows) // 2
+
+
+def test_target_kind_is_not_encoded_in_row_order_or_identifier_suffix() -> None:
+    rows = generate_split("train", 128, 20261209)
+    expected_alternation = [
+        "updated" if index % 2 == 0 else "unchanged"
+        for index in range(len(rows))
+    ]
+    assert [row["target_kind"] for row in rows] != expected_alternation
+    assert all(not identifier.endswith("-B") for row in rows for identifier in row["project_ids"])
+
+
+def test_both_project_roles_use_the_same_identifier_format() -> None:
+    rows = generate_split("train", 20, 456)
+    for row in rows:
+        first, second = row["project_ids"]
+        assert first != second
+        assert first.startswith("проект ")
+        assert second.startswith("проект ")
+        assert first.rsplit("-", 1)[-1].isdigit()
+        assert second.rsplit("-", 1)[-1].isdigit()
 
 
 def test_history_is_not_repeated_in_the_query() -> None:
@@ -38,7 +59,7 @@ def test_updated_target_has_old_value_as_wrong_choice() -> None:
 def test_project_identifiers_do_not_overlap_between_splits() -> None:
     data = generate_dataset()
     projects = {
-        name: {row["project"] for row in data[name]}
+        name: {identifier for row in data[name] for identifier in row["project_ids"]}
         for name in ("train", "dev", "held_out")
     }
     assert projects["train"].isdisjoint(projects["dev"])
