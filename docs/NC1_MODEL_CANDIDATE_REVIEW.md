@@ -45,6 +45,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 - Официальный GGUF README: https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF
 - PR llama.cpp #33626 добавил полноценные правки для 40-layer Qwen4 35B: Qwen4Moe/Qwen4 model aliases при конвертации, отдельный 40-layer model type, tokenizer qwen4 и другие исправления. Он слит 3 декабря 2026 года: https://github.com/ggml-org/llama.cpp/pull/33626
 - Поэтому production runtime AI Girlfriend v0.2.1 (llama.cpp b12811, tag commit от 27 ноября) нельзя считать полностью совместимым с этим точным Qwen4 checkpoint. В b12811 уже есть часть qwen4exp кода под предшественник Qwen3.8 48-layer, но Qwen4-specific fixes из #33626 отсутствуют. В tag b13046 (commit 90cbf22, 7 декабря) они уже присутствуют. Для Qwen4 нужен отдельный исследовательский build на post-#33626 commit; production v0.2.1 не обновлять.
+- В официальной карточке не найдено явного подтверждения Russian в списке supported languages. Поэтому русский язык у exact Qwen4 checkpoint не считается гарантированным и должен пройти ранний, одинаковый с Ruadapt reference языковой gate.
 - Official model card/config: https://huggingface.co/Qwen/Qwen4-35B-A3B
 
 **Почему это приоритет:** среди найденных кандидатов это один из самых прямых вариантов большой модели с 3B active compute и встроенным Gated DeltaNet state path, без необходимости самим собирать её центральную языковую часть.
