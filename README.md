@@ -32,12 +32,17 @@
 
 Анализатор дополнен macro-F1, F1 по классам, confusion matrix, метриками по каждому отложенному домену и описательным 95% bootstrap-интервалом по группам. Основной набор balanced_factorial_v2 содержит 192 сценария: полный перебор четырёх факторов внутри восьми предметных областей. Прежний factorial_v2 на 144 сценария и pilot_v1 на 16 сценариев сохранены как отдельные варианты. Синтетический перенос между доменами всё ещё не заменяет независимые человеческие перефразирования и внешние задачи. Причинные вмешательства и мотивационная симуляция будут добавляться последовательно.
 
-## Целевая модель
+## Текущая исследовательская траектория Neural Core
 
-- [Qwen3-1.7B-Base](https://huggingface.co/Qwen/Qwen3-1.7B-Base) — первый smoke-test и лёгкий пилот.
-- [Qwen3-4B-Base](https://huggingface.co/Qwen/Qwen3-4B-Base) — основная исследовательская цель после проверки доступной памяти.
+Следующий активный этап — **DYN-3: clean-room temporal-memory core**, вдохновлённый CMM (STM/LTM matrix memory) и CfC/LTC (time-dependent state transition). Внутренний шаг `advance_internal` обновляет общее состояние без нового внешнего observation/query. Затем проверяются причинная полезность этого шага и двусторонняя интеграция с языковой моделью.
 
-Модельные веса не входят в пакет приложения. Выбирается уже имеющаяся локальная папка Hugging Face Transformers. Каталог модели открывается только для чтения; GGUF в первом этапе не поддерживается.
+- [Единая траектория Neural Core v2.0](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) — канонический маршрут и gates.
+- [DYN-3 Temporal Memory Core](docs/DYN3_TEMPORAL_MEMORY_CORE.md) — структура прототипа.
+- [DYN-3 endogenous-goal retrieval results](docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — предварительные результаты и ограничения.
+
+Qwen3-1.7B-Base остаётся временным language probe для будущего интерфейсного этапа, а не выбранной production-моделью. NC1 model selection отложен до подтверждения динамики и языковой интеграции. Не скачивать большие GGUF в рамках текущего DYN-3 этапа.
+
+Модельные веса не входят в пакет приложения. Выбирается уже имеющаяся локальная папка Hugging Face Transformers. Каталог модели открывается только для чтения; GGUF passport поддерживается отдельным read-only инспектором, но модельные веса не загружаются автоматически.
 
 ## Windows-приложение
 
@@ -117,6 +122,8 @@ Experiment Workbench исследует внутренние представл�
 
 - [Исследовательский план постоянно работающей центральной модели](docs/CONTINUOUS_CENTRAL_MODEL_RESEARCH_PLAN.md) — канонический план поиска архитектуры постоянной латентной/рекуррентной активности, критерии отбора и этапы DYN-0…DYN-7.
 - [Предварительный обзор DYN-1](docs/DYN1_PRELIMINARY_ARCHITECTURE_REVIEW.md) — первый shortlist, проверенные свойства RWKV-7/CTM/Ouro/CfC-CT-LLM, несовпадения с требованием автономной латентной деятельности и дешёвые тесты.
+- [DYN-3 Temporal Memory Core](docs/DYN3_TEMPORAL_MEMORY_CORE.md) — реализация STM/LTM, внутреннего перехода и checkpoint/restore.
+- [DYN-3 endogenous-goal retrieval results](docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — синтетическая задача без внешнего query после записи, сравнение frozen/zero/shuffled/reset controls и ограничения масштаба.
 - [Спецификация паспорта GGUF DYN-2](docs/DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md) — read-only идентификация GGUF без загрузки весов; кодовый прототип подготовлен в отдельной ветке `feat/gguf-model-fingerprint-20261208`.
 - [AI Girlfriend Next — Neural Core и постоянно работающая ЦНС](https://github.com/nicetea20-ux/AI_Research/blob/docs/continuous-neural-core-20261208/AI_Girlfriend_Next/Исследование%20%E2%80%94%20Neural%20Core%20и%20постоянно%20работающая%20%D0%A6%D0%9D%D0%A1.md) — требования Runtime и продуктовые ограничения.
 - [AI Girlfriend Next — единый мастер-план внутренних состояний моделей](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_MASTER_PLAN_MODEL_STATES.md) — MOT-EXP, probing, причинные проверки и перенос артефактов.
