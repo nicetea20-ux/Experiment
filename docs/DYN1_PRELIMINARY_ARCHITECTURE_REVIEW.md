@@ -1,7 +1,8 @@
 # DYN-1 — архитектурный обзор и план проверок
 
-**Дата проверки:** 8 декабря 2026 года  
-**Статус:** DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Архитектура не выбрана. NC1 model selection ведётся отдельно; актуальный shortlist находится в [NC1_MODEL_CANDIDATE_REVIEW.md](NC1_MODEL_CANDIDATE_REVIEW.md).
+**Первичная дата проверки:** 8 декабря 2026 года  
+**Дополнение:** 9 декабря 2026 года проведён отдельный source audit Continuous Memory Machines (CMM).  
+**Статус:** исходный DYN-1 обзор закрыт; выводы о том, что архитектура не выбрана, относятся к состоянию на 8 декабря. С 9 декабря рабочей архитектурной гипотезой является вариант B — центральная языковая модель + интегрированный temporal-memory circuit на принципах CMM с механизмом непрерывного времени CfC/LTC. Решение и единая последовательность работ закреплены в [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md). Это выбранный исследовательский маршрут, а не доказанная/production-готовая архитектура. NC1 model selection отложен до подтверждения динамики и языковой интеграции.
 **Область:** AI Girlfriend Next / Experiment Workbench  
 **Целевое оборудование:** Windows 10, RTX 4060 8 GB VRAM, RAM 16 GB, Intel Core i5.
 
@@ -18,7 +19,7 @@
 
 **Главное уточнение:** «рекуррентная модель» не означает «модель думает сама, когда нет входных данных». RWKV обновляет recurrent state при обработке токенов. Ouro делает несколько внутренних проходов на токен. CTM имеет внутреннее временное измерение и внутренние шаги, но стандартный публичный `forward` всё ещё вызывается с внешним входом и сбрасывает внутреннее состояние в обученные начальные значения. Нужен отдельный проверяемый механизм автономного state transition.
 
-**Архитектура не выбрана.** Сохраняются три сравниваемых варианта: единая рекуррентная модель; центральная модель с интегрированными контурами; распределённая когнитивная система. Первый практический этап должен быть коротким и опровергающим, а не превращаться в бесконечный обзор.
+**Состояние на 8 декабря:** три архитектурных семейства были оставлены открытыми после первого обзора. **Обновление на 9 декабря:** после отдельного поиска CMM и проверки исходников выбран один рабочий маршрут — вариант B (центральная языковая модель + интегрированный temporal-memory circuit). Варианты A и C сохраняются как контроль/отложенная альтернатива, а не параллельные направления. Следующий этап — короткий опровергающий prototype, а не новый широкий обзор.
 
 ## 1. Критерии оценки
 
@@ -236,32 +237,99 @@ Looped reasoning — это не autonomous no-input processing. Ouro интер
 
 Красивый график изменяющихся hidden states не является критерием успеха.
 
-## 9. Предварительный shortlist и следующий порядок
+## 9. Обновлённая траектория после source audit 9 декабря 2026
 
-### Приоритеты первого прототипирования
+Первоначальный shortlist ниже был useful для ограниченного обзора, но **больше не является активной очередью прототипирования**. Новая единая траектория находится в [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md).
 
-| Приоритет | Направление | Почему первым | Первый тест |
-|---|---|---|---|
-| 1 | RWKV-7 G1l 1.5B Q4 | Самый практичный recurrent LLM baseline с известным GGUF/Windows-путём | recurrent cache continuation + оценка русского языка |
-| 2 | CTM | Самая явная внутренняя временная динамика из изученных open-source реализаций | stateful forward adapter + projected latent input |
-| 3 | Ouro-2.6B-Thinking | Готовый looped LLM с shared weights и доступными research artifacts | reference pass capture, latency/memory per loop |
-| 4 | CfC/LTC | Малый и потенциально экономичный обучаемый state transition module | toy dynamics test с state persistence и anti-collapse metrics |
+**Выбранное направление:** вариант B — центральная языковая модель, интегрированная с обучаемым временным нейронным контуром и двумя масштабами матричной памяти.
 
-Это **приоритеты проверки**, а не рейтинг интеллекта и не утверждение, что первая модель станет production-основой.
+**Основа прототипа:**
+- CMM-inspired кратковременная и долговременная матричная память с совместным обучаемым обновлением;
+- CfC/LTC-inspired переход состояния по предыдущему состоянию, внутреннему сигналу и elapsed time;
+- CTM — источник механики neuron-level temporal processing, не отдельная личность и не самостоятельная LLM;
+- двусторонняя связь с языковым представлением, чтобы внутреннее состояние меняло дальнейшую смысловую обработку, а результат языковой обработки менял состояние Core.
+
+### Что теперь является контрольными reference, а не отдельными активными треками
+
+- RWKV-7 — recurrent language baseline для state continuation; штатный токеновый путь не доказывает no-input transition.
+- Ouro — looped/deeper processing per token; не автономная деятельность между внешними событиями.
+- CTM — temporal neuron mechanism; штатный интерфейс требует external input и переинициализирует внутренний state между вызовами.
+- CfC/LTC — temporal transition mechanism, выбранный компонентом основной гипотезы; не когнитивное ядро само по себе.
+- CMM — основной архитектурный reference для temporal-memory core, но stock implementation не готова для нашей задачи (см. раздел 10).
+- LRT и CT-LLM — related research references, не active implementation path.
+
+### Последовательность
+
+1. **DYN-3:** clean-room temporal-memory prototype с явными STM/LTM, recurrent state, checkpoint/restore и внутренним переходом без внешнего observation.
+2. **DYN-4A:** no-input state dynamics, causal controls, anti-collapse и отложенные задачи.
+3. **DYN-4B:** двусторонняя интеграция с языковой моделью и доказательство влияния состояния на дальнейшую смысловую обработку.
+4. **NC1:** выбор production language model/backend только после понимания интерфейса и необходимых свойств temporal core.
+5. **DYN-5:** ресурсная, игровая и длительная проверка.
+6. **DYN-6/7:** ADR и отдельная интеграция после успешных gates и отдельного решения пользователя.
 
 ### Что пока не делать
 
-- Не менять стабильную AI Girlfriend Next v0.2.1.
-- Не переписывать Workbench для поддержки всех четырёх направлений до минимальных proof-of-concept tests.
-- Не обучать большую LLM с нуля.
+- Не возвращаться к широкому поиску большой LLM.
+- Не скачивать Qwen4/Qwen3.6 только ради продолжения старого NC1-плана.
 - Не запускать длительные GPU эксперименты на ПК пользователя.
-- Не объявлять одну из моделей решением непрерывной когнитивной деятельности.
-- Не расширять shortlist новыми кандидатами без конкретного пробела в текущих четырёх.
+- Не копировать код CMM до появления явной лицензии.
+- Не менять стабильную AI Girlfriend Next v0.2.1, SQLite schema v2, Production Engine или release assets.
+- Не объявлять architecture, internal state или neural activity доказательством субъективного опыта.
 
-### Следующий шаг
+**Следующий шаг:** DYN-3 clean-room temporal-memory prototype в Experiment Workbench. На этом этапе не требуется запуск на ПК пользователя; сначала реализуются малые воспроизводимые CPU/synthetic tests в лабораторной среде и проверяется интерфейс state_in/state_out/advance_internal.
 
-DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Никакая архитектура не выбрана.
+## 10. Addendum — Continuous Memory Machines (source audit 9 декабря 2026)
 
-DYN-2 passport и read-only inspector теперь реализованы в Experiment main; CI и Windows portable build проверены, пользователь получил паспорт текущего Ruadapt GGUF. Точная byte-level identity/upstream provenance не установлена из-за несовпадения SHA с опубликованным Q4_K_M файлом. Эти данные остаются reference для DYN и не блокируют NC1. Продолжение DYN-3/DYN-4 должно проверять no-input state transition и causal usefulness, а не только cache continuation.
+### Что обнаружено
 
-**Текущий вывод:** у нас есть четыре направления, пригодные для первых проверок, и ясные опровергающие тесты. Готового решения автономной непрерывной когнитивной деятельности пока нет. Архитектура остаётся открытой до экспериментов.
+[Continuous Memory Machines (CMM)](https://arxiv.org/abs/2610.07907) — работа, опубликованная 6 октября 2026 года. Она предлагает recurrent architecture с раздельными matrix-valued short-term memory (STM) и long-term memory (LTM). Shared Transformer обновляет их совместно и обеспечивает обмен информацией; neuron-level temporal model формирует следующее активное состояние на основе недавней истории.
+
+В официальном [SakanaAI/continuous-memory-machines](https://github.com/SakanaAI/continuous-memory-machines) исходный код разделён на reusable recurrent cells, модельный wrapper и task scripts. README содержит воспроизводимые эксперименты для algorithmic tasks, associative recall, few-shot regression, maze tasks и ImageNet-100. В статье CMM показывает преимущества относительно ряда baselines на этих отдельных задачах. Это свидетельство для memory/recurrent design, а не подтверждение общего интеллекта, языковой компетентности или субъективного опыта.
+
+### Проверка реального кода
+
+Проверены:
+- `models/cells/cmm.py`;
+- `models/cells/ctm.py`;
+- `models/base.py`;
+- `conf/model/CMM.yaml`;
+- `pyproject.toml`;
+- `README.md`;
+- GitHub repository metadata и полный file tree.
+
+Наблюдаемая механика:
+1. `ContinuousMemoryMachine.initialize_state()` создаёт activated state, STM, LTM и accumulators.
+2. `forward(input, state)` требует внешний input-вектор на каждом шаге.
+3. Новая активность добавляется в STM; MemoryUpdater совместно обновляет STM/LTM через Transformer.
+4. Нейронный temporal model сворачивает STM в новое activated state; Synchronizer обновляет temporal trace.
+5. Новый state tuple возвращается наружу для следующего шага.
+
+**Граница применимости:** stock CMM предоставляет recurrent state continuation между шагами, но не отдельную операцию автономного внутреннего обновления без входного observation. LTM matrix в этой реализации — часть передаваемого recurrent state; это не готовая durable autobiographical memory across application restarts. Необходимо разработать свой state checkpoint/restore и внутренний transition path.
+
+### Runtime, весы и лицензия
+
+- CMM — не LLM и не имеет готового языкового пути.
+- README указывает, что training outputs, datasets и checkpoints не включены в repository.
+- В просмотренном GitHub tree нет pretrained CMM checkpoints или release weights.
+- `pyproject.toml` требует Python `>=3.13` и Torch `>=2.6,<2.7`; текущий Workbench ориентирован на Python 3.11. Прямое добавление CMM repository как dependency несовместимо с текущим окружением без отдельного port/adaptation.
+- GitHub repository metadata возвращает `license: null`; в корневом tree не найден LICENSE/COPYING file. Поэтому не копировать код или vendor package до выяснения прав. Использовать paper как архитектурный reference и написать собственную реализацию.
+
+### Значение для AI Girlfriend Next
+
+CMM закрывает важный пробел между обычной token-driven recurrence и наивным единым вектором состояния: в ней есть раздельные кратковременная и долговременная матричные памяти и обучаемое совместное обновление. Но для нашей цели недостаёт no-input transition и интеграции с языковым процессом.
+
+Поэтому CMM принимается не как готовое решение, а как архитектурный источник для clean-room prototype. CfC/LTC рассматривается как кандидат на explicit time-dependent transition:
+`s(t + Δt) = Fθ(s(t), u_internal(t), Δt)`.
+Нужно обучить этот переход сохранять и преобразовывать полезное состояние, а не просто затухать, дрейфовать или сходиться к постоянному attractor.
+
+**Статус:** source audit завершён; CMM добавлена в основную траекторию как reference. Доказательство no-input dynamics, causal usefulness, language integration, Windows resource economy и долговременной устойчивости пока отсутствует.
+
+### Sources
+
+- Paper: https://arxiv.org/abs/2610.07907
+- Official code: https://github.com/SakanaAI/continuous-memory-machines
+- Official CMM cell: https://github.com/SakanaAI/continuous-memory-machines/blob/main/models/cells/cmm.py
+- Official CTM cell: https://github.com/SakanaAI/continuous-memory-machines/blob/main/models/cells/ctm.py
+- CfC/LTC paper: https://www.nature.com/articles/s42256-022-00556-7
+- Apache-2.0 CfC implementation: https://github.com/raminmh/CfC
+
