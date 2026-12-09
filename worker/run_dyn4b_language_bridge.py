@@ -19,6 +19,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from dyn4b_dataset import DATASET_VERSION, generate_dataset
+from dyn4b_reporting import training_label
 from qwen3_model_access import get_qwen3_transformer_body
 from temporal_memory_core import TemporalMemoryCore, TemporalMemoryState
 
@@ -488,7 +489,7 @@ def _write_report(path: Path, preflight: dict[str, Any], summary: dict[str, Any]
         f"- Status: {summary['status']}",
         f"- Model: {preflight['model_profile']['architectures']}",
         f"- GPU: {preflight['gpu']}",
-        f"- Training: {summary['training']['steps']} steps, seed {summary['training']['seed']}",
+        f"- Training: {training_label(summary)}",
         f"- Dataset SHA-256: `{summary['dataset_sha256']}`",
         "",
         "The Qwen checkpoint was frozen. Only the new Temporal Memory Core and bridge adapters were trained.",
@@ -746,6 +747,7 @@ def run_experiment(model_path: Path, output: Path, seed: int = 17) -> dict[str, 
         "status": "completed_for_review",
         "seed": seed,
         "training": {
+            "seed": seed,
             "steps": TRAIN_STEPS,
             "batch_size": BATCH_SIZE,
             "learning_rate": 1e-3,
