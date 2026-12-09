@@ -27,7 +27,7 @@ def test_distractor_batch_has_unique_bindings_and_correct_goal_target():
     assert all(torch.unique(row).numel() == 8 for row in keys)
     assert all(torch.unique(row).numel() == 8 for row in values)
     assert torch.equal(goal_drive.sum(dim=-1), torch.ones(32))
-    assert torch.isin(goal_drive.argmax(dim=-1), eligible_keys).all()
+    assert (eligible_keys == goal_drive.argmax(dim=-1, keepdim=True)).any(dim=-1).all()
 
     selected_index = (keys == goal_drive.argmax(dim=-1, keepdim=True)).long().argmax(dim=1)
     selected_values = values[torch.arange(32), selected_index]
@@ -38,11 +38,6 @@ def test_distractor_batch_has_unique_bindings_and_correct_goal_target():
 def test_distractor_first_and_last_placement_are_exact():
     first = _make_batch("distractors_first")
     last = _make_batch("distractors_last")
-
-    for observations, _, _, eligible in (first, last):
-        keys = torch.stack([row[:, :8].argmax(dim=-1) for row in observations], dim=1)
-        relevant_mask = (keys.unsqueeze(-1) == eligible.unsqueeze(1)).any(dim=-1)
-        assert relevant_mask.shape == (32, 8)
 
     first_keys = torch.stack([row[:, :8].argmax(dim=-1) for row in first[0]], dim=1)
     first_mask = (first_keys.unsqueeze(-1) == first[3].unsqueeze(1)).any(dim=-1)
