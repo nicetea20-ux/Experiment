@@ -44,7 +44,7 @@
 - [DYN-3 component ablations](docs/DYN3_COMPONENT_ABLATION_RESULTS.md) — inference-time вмешательства в STM/LTM, обмен между компартментами и time-transition с сохранением обученных весов.
 - [DYN-3 capacity/distractor results](docs/DYN3_CAPACITY_SCALING_RESULTS.md) — scaling и известный failure mode с distractors.
 
-**Текущий статус DYN-3:** конфликтный update и delay-8 subtest воспроизводятся на трёх seed; первый inference-time ablation pass показал зависимость результата от STM/LTM и обмена между ними. Общий gate всё ещё открыт: distractor robustness не подтверждена, отдельно переобученные ablated architectures не сравнивались, полный checkout replay и managed Python compatibility ожидают проверки.
+**Текущий статус DYN-3:** конфликтный update и delay-8 subtest воспроизводятся на трёх seed; первый inference-time ablation pass показал зависимость результата от STM/LTM и обмена между ними. Общий gate всё ещё открыт: distractor robustness не подтверждена, отдельно переобученные ablated architectures не сравнивались, полный checkout replay и managed Python compatibility ожидают проверки. Четыре DYN-specific test modules прошли: **21 passed** на source/test файлах, byte-identical к GitHub main; полный Workbench suite и поддерживаемый runtime ещё не проверены.
 
 Qwen3-1.7B-Base остаётся временным language probe для будущего интерфейсного этапа, а не выбранной production-моделью. NC1 model selection отложен до подтверждения динамики и языковой интеграции. Не скачивать большие GGUF в рамках текущего DYN-3 этапа.
 
