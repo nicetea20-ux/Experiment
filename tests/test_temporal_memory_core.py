@@ -158,3 +158,9 @@ def test_state_dtype_must_match_module_parameters():
     core = _make_core()
     with pytest.raises(ValueError, match="dtype must match"):
         core.initialize_state(dtype=torch.float16)
+
+
+def test_state_device_must_match_module_parameters():
+    core = _make_core()
+    with pytest.raises(ValueError, match="device must match"):
+        core.initialize_state(device="meta")
