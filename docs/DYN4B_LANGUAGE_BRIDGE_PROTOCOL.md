@@ -116,7 +116,26 @@ Qwen weights остаются frozen. Adapter/Core обучаются на train
 
 Checkpoint reload должен давать exact evaluation metric match. Автоматизация не выставляет gate passed самостоятельно.
 
-## 8. Решения, которые пока не принимаются
+
+## 9. Реализация pilot в Experiment Workbench
+
+**Статус:** DYN-4B-1 worker, deterministic dataset generator и GUI integration добавлены в Workbench main; фактический GPU pilot ещё не запускался.
+
+Текущая конфигурация первого pilot:
+- train/dev/held-out: **128 / 32 / 64** synthetic episodes;
+- training seed **17**, **300 steps**, batch **16**, AdamW learning rate **0.001**;
+- Core: input_dim = selected model hidden_size, model_dim **48**, STM **6**, LTM **12**, 4 attention heads;
+- bridge: query projection to 48 dimensions, residual adapter bottleneck **128**;
+- Qwen load dtype: FP16; Core и adapters обучаются отдельно в FP32;
+- answer options проходят tokenizer check: каждый из двух answer labels обязан добавлять ровно один distinct token.
+
+Вкладка «Эксперименты» содержит действие **DYN-4B-1**. Оно сначала запускает preflight: проверяет локальный Qwen3 config/tokenizer, model file inventory, CUDA, свободную VRAM и системную RAM без загрузки model weights. При недостатке ресурсов запуск блокируется. После успешного preflight приложение отдельно показывает профиль и запрашивает подтверждение на фактическую загрузку Qwen и pilot.
+
+Worker использует `local_files_only=True`, `trust_remote_code=False`, замораживает все параметры Qwen и проверяет эквивалентность стандартного logits path и base-model → final hidden → output-head path. Если output path не подтверждается, pilot завершается без применения несовместимого hook. Checkpoint содержит только Core и bridge; языковые веса не копируются и не меняются.
+
+Это одно-seed pilot для проверки работоспособности обеих сторон моста. Даже успешный результат не закрывает DYN-4B: после review потребуется неизменный multi-seed confirmation и дополнительные русскоязычные scenario families. Не подбирать параметры по held-out split.
+
+## 10. Решения, которые пока не принимаются
 
 - Не выбирать production language model (NC1).
 - Не переносить DYN-4B adapter на Qwen3-4B Q4 Ruadapt или другую модель без отдельной точной проверки.

@@ -516,6 +516,13 @@ class ExperimentWorkbench(tk.Tk):
                 "Запустить 3 seed на GPU", self.run_dyn4a_validation, True,
             ),
             (
+                "DYN-4B-1", "Двунаправленный мост с языковой моделью",
+                "Использует выбранную локальную Qwen3 как замороженный language probe: "
+                "hidden states → Temporal Memory Core → обучаемый residual adapter → logits. "
+                "Сначала проверяет свободную память, без загрузки весов.",
+                "Проверить ресурсы и запустить pilot", self.run_dyn4b_bridge, True,
+            ),
+            (
                 "MOT-EXP0", "Проверка модели",
                 "Загружает токенизатор и Qwen3, затем выполняет контрольный forward pass.",
                 "Проверить модель", self.run_model_check, True,
@@ -1505,6 +1512,232 @@ class ExperimentWorkbench(tk.Tk):
         threading.Thread(
             target=self._run_dyn4a_validation_worker,
             args=(worker,),
+            daemon=True,
+        ).start()
+
+    def run_dyn4b_bridge(self) -> None:
+        """Preflight and optionally run the first frozen-language DYN-4B pilot."""
+        if self.is_busy:
+            return
+        inspection = self._get_model_for_experiment("DYN-4B-1")
+        if inspection is None:
+            return
+        if str(inspection.model_type).lower() != "qwen3":
+            self._set_experiment_state("DYN-4B-1", "Нужна Qwen3", GOLD)
+            messagebox.showwarning(
+                "DYN-4B-1 · модель не подходит",
+                "Для первого language bridge pilot выбери локальную папку Qwen3-1.7B-Base. "
+                "Текущий каталог будет открыт только для чтения; его веса не изменяются.",
+            )
+            return
+        if not self.engine.is_ready():
+            self._set_experiment_state("DYN-4B-1", "Сначала ML Engine", GOLD)
+            messagebox.showwarning(
+                "Нужен ML Engine",
+                "Сначала подготовь ML Engine на вкладке «Обзор».",
+            )
+            return
+
+        worker = resource_path("worker/run_dyn4b_language_bridge.py")
+        if not worker.is_file():
+            self._set_experiment_state("DYN-4B-1", "Worker не найден", RED)
+            messagebox.showerror(
+                "DYN-4B-1 недоступен",
+                f"В сборке Workbench не найден встроенный worker:\n{worker}",
+            )
+            return
+
+        confirmed = messagebox.askyesno(
+            "DYN-4B-1 · предварительная проверка",
+            "Сначала проверю выбранную локальную модель, токенизатор, CUDA и свободную память. "
+            "На этом этапе веса Qwen НЕ загружаются и обучение не начинается.\n\n"
+            f"Выбранный каталог:\n{inspection.path}\n\n"
+            "Убедись, что это именно Qwen3-1.7B-Base. Продолжить preflight?",
+        )
+        if not confirmed:
+            self._set_experiment_state("DYN-4B-1", "Отменено", MUTED)
+            return
+
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        output = app_data_dir() / "runs" / f"DYN4B_PREFLIGHT_{run_id}"
+        output.mkdir(parents=True, exist_ok=True)
+        self._set_experiment_state("DYN-4B-1", "Preflight…", GOLD)
+        self._set_busy(True, "DYN-4B-1: проверяю модель и свободные ресурсы…")
+        self.events.write(
+            "dyn4b_preflight_started",
+            {
+                "model_type": inspection.model_type,
+                "model_path": inspection.path,
+                "weights_loaded": False,
+            },
+        )
+        threading.Thread(
+            target=self._run_dyn4b_preflight_worker,
+            args=(inspection, worker, output),
+            daemon=True,
+        ).start()
+
+    def _run_dyn4b_preflight_worker(
+        self,
+        inspection: ModelInspection,
+        worker: Path,
+        output: Path,
+    ) -> None:
+        log_file = output / "preflight.log"
+        exit_code = 1
+        error: str | None = None
+        payload: dict[str, Any] = {}
+        try:
+            command = [
+                str(self.engine.python_path),
+                str(worker),
+                "--model",
+                inspection.path,
+                "--output",
+                str(output),
+                "--preflight-only",
+            ]
+            self._post_log("DYN-4B-1: запускаю preflight без загрузки весов Qwen…")
+            with log_file.open("w", encoding="utf-8") as log_stream:
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    **hidden_process_options(),
+                )
+                assert process.stdout is not None
+                for line in process.stdout:
+                    clean = line.rstrip()
+                    if not clean:
+                        continue
+                    log_stream.write(clean + "\n")
+                    log_stream.flush()
+                    self._handle_worker_line(clean, "DYN-4B-1 preflight")
+                exit_code = process.wait()
+            preflight_path = output / "preflight.json"
+            if preflight_path.is_file():
+                payload = json.loads(preflight_path.read_text(encoding="utf-8"))
+            if exit_code not in (0, 3):
+                tail = log_file.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()[-25:]
+                error = "Preflight worker завершился с ошибкой.\n" + "\n".join(tail)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            self._post_log(f"ОШИБКА DYN-4B-1 preflight: {error}")
+
+        self._post_ui(
+            self._finish_dyn4b_preflight,
+            inspection,
+            worker,
+            str(output),
+            exit_code == 0,
+            payload,
+            error,
+        )
+
+    def _finish_dyn4b_preflight(
+        self,
+        inspection: ModelInspection,
+        worker: Path,
+        output: str,
+        success: bool,
+        payload: dict[str, Any],
+        error: str | None,
+    ) -> None:
+        can_run = bool(payload.get("can_run"))
+        if not success or not can_run:
+            self._set_experiment_state("DYN-4B-1", "Preflight остановил запуск", GOLD)
+            self._set_busy(
+                False,
+                "DYN-4B-1: веса модели не загружались; pilot не запущен.",
+                success=False,
+            )
+            if error:
+                messagebox.showerror("DYN-4B-1 · ошибка preflight", error)
+            else:
+                free_vram = float(payload.get("free_vram_bytes", 0)) / (1024**3)
+                needed_vram = float(
+                    payload.get("estimated_required_vram_bytes", 0)
+                ) / (1024**3)
+                messagebox.showwarning(
+                    "DYN-4B-1 · недостаточно ресурсов",
+                    "Preflight не разрешил загрузку модели. Веса Qwen не загружались.\n\n"
+                    f"GPU: {payload.get('gpu', 'не определён')}\n"
+                    f"Свободная VRAM: {free_vram:.2f} GiB\n"
+                    f"Оценочный резерв: {needed_vram:.2f} GiB\n\n"
+                    "Закрой ресурсоёмкие приложения и повтори preflight. "
+                    f"Отчёт сохранён здесь:\n{output}",
+                )
+            return
+
+        profile = payload.get("model_profile", {})
+        free_vram = float(payload.get("free_vram_bytes", 0)) / (1024**3)
+        needed_vram = float(
+            payload.get("estimated_required_vram_bytes", 0)
+        ) / (1024**3)
+        weight_gib = float(profile.get("weight_bytes_total", 0)) / (1024**3)
+        available_ram = payload.get("available_ram_bytes")
+        ram_text = (
+            f"{float(available_ram) / (1024**3):.2f} GiB"
+            if available_ram is not None else "не удалось определить"
+        )
+        confirmed = messagebox.askyesno(
+            "DYN-4B-1 · ресурсы проверены",
+            "Preflight завершён. Теперь можно запустить ограниченный pilot.\n\n"
+            f"Модель: {profile.get('architectures', ['Qwen3'])[0]}\n"
+            f"Hidden size / layers: {profile.get('hidden_size')} / "
+            f"{profile.get('num_hidden_layers')}\n"
+            f"Размер файлов весов: {weight_gib:.2f} GiB\n"
+            f"Свободная VRAM сейчас: {free_vram:.2f} GiB\n"
+            f"Оценочный требуемый резерв: {needed_vram:.2f} GiB\n"
+            f"Свободная RAM: {ram_text}\n\n"
+            "Pilot: 128 train / 32 dev / 64 held-out, 300 шагов, seed 17. "
+            "Qwen загружается локально в FP16 и остаётся полностью frozen; "
+            "обучаются только новый Core и небольшой adapter. "
+            "Модельные веса не изменяются. Продолжить и загрузить Qwen?",
+        )
+        if not confirmed:
+            self._set_experiment_state("DYN-4B-1", "Preflight готов · запуск отменён", MUTED)
+            self._set_busy(False, "DYN-4B-1: preflight завершён, GPU запуск не выполнялся.")
+            return
+
+        self._set_experiment_state("DYN-4B-1", "Выполняется…", GOLD)
+        self._set_busy(True, "DYN-4B-1: загружаю frozen Qwen и подготавливаю hidden states…")
+        self.events.write(
+            "dyn4b_pilot_started",
+            {
+                "model_type": inspection.model_type,
+                "model_path": inspection.path,
+                "qwen_weights_frozen": True,
+                "preflight_output": output,
+                "seed": 17,
+                "train_steps": 300,
+                "train_count": 128,
+                "dev_count": 32,
+                "held_out_count": 64,
+            },
+        )
+        threading.Thread(
+            target=self._run_experiment_worker,
+            args=(
+                "DYN-4B-1",
+                inspection,
+                "worker/run_dyn4b_language_bridge.py",
+                [],
+                {
+                    "language_probe": "Qwen3-1.7B-Base (frozen local probe)",
+                    "qwen_weights_changed": False,
+                    "preflight_directory": output,
+                    "pilot_seed": 17,
+                    "training_steps": 300,
+                    "scenario_type": "synthetic Russian conflicting memory",
+                },
+            ),
             daemon=True,
         ).start()
 
