@@ -1,3 +1,52 @@
+# DYN-4A — однократная CUDA-проверка на RTX 4060
+
+## Скачай именно эту сборку
+
+**[Скачать актуальный rolling ZIP](https://github.com/nicetea20-ux/Experiment/releases/download/experiment-continuous/ExperimentWorkbench-Windows-x64.zip)**
+
+Имя архива: `ExperimentWorkbench-Windows-x64.zip`, без номера версии. Не используй `ExperimentWorkbench-Windows-x64-v0.2.0-dev.2.zip`: это старый архив от 8 декабря 2026 года, в нём ещё нет DYN runner и Temporal Memory Core. Из-за него возникла предыдущая ошибка.
+
+Распакуй правильный ZIP в новую папку. Старую папку не удаляй.
+
+## Запуск — по шагам
+
+1. Открой новую папку и проверь, что в ней есть `ExperimentWorkbench.exe`.
+2. [Скачай русский PowerShell-скрипт](https://raw.githubusercontent.com/nicetea20-ux/Experiment/main/scripts/run_dyn4a_cuda.ps1) и положи его рядом с EXE, сохранив имя `run_dyn4a_cuda.ps1`.
+3. Открой Workbench из новой папки. На вкладке «Обзор» ML Engine должен иметь статус «готов». Повторно устанавливать его не нужно: он хранится отдельно в `%LOCALAPPDATA%/ExperimentWorkbench/engine` и используется разными portable-сборками.
+4. Закрой игры и другие тяжёлые GPU-программы.
+5. Открой PowerShell именно в папке с EXE и PS1. В Проводнике открой эту папку, щёлкни по адресной строкке, напечатай `powershell` и нажми Enter.
+6. Выполни одну команду:
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "run_dyn4a_cuda.ps1"
+~~~
+
+Это разрешает запуск только в отдельном процессе PowerShell; постоянные системные настройки не меняются.
+
+## Что сделает скрипт
+
+Сначала он найдёт DYN runner во всём каталоге приложения (включая внутреннюю папку `_internal`) и проверит Python 3.11, PyTorch 2.11.0, CUDA 12.8 и RTX 4060. Если проверка не пройдёт, обучение не начнётся.
+
+Затем будет **ровно один запуск**: seed 17, 900 шагов, batch 64, 4 символа, 2 ассоциации, задержки до 4, по 1 024 контрольных эпизода на каждую задержку. Qwen не загружается и не изменяется.
+
+В конце checkpoint будет сохранён и загружен повторно без обучения. Успешная проверка напечатает `Checkpoint round-trip: EXACT MATCH`, затем покажет таблицы для задержек 1 и 4.
+
+## Результаты
+
+Результаты сохраняются в `%LOCALAPPDATA%/ExperimentWorkbench/runs/`. Пришли сюда вывод проверки GPU и две таблицы результатов. Файл `.pt` отправлять не нужно.
+
+Если проверка остановится, ничего вручную не устанавливай. Пришли полный текст ошибки. До прохождения проверки обучение не начинается.
+
+DYN-4A gate не будет автоматически считаться пройденным даже при успешном запуске: нам отдельно нужны приемлемая точность updated и unchanged keys, преимущество правильного внутреннего сигнала и контрольные сравнения.
+
+---
+
+## Предыдущая английская версия
+
+Ниже сохранён прежний подробный текст. Для текущего запуска используй русские шаги выше и приложенный PowerShell-скрипт.
+
+---
+
 # DYN-4A — one-time CUDA smoke run on the target PC
 
 **Purpose:** one bounded conflicting-update pilot on the RTX 4060 using the Workbench managed ML Engine. No Qwen load/download, no language-model weight changes, no production or SQLite changes, no administrator rights.
