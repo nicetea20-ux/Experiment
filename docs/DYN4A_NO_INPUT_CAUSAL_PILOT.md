@@ -111,3 +111,5 @@ No metrics were produced for these attempts. Further parameter sweeps are not ju
 **DYN-4A gate: not passed.** The pilot provides partial evidence that episode-aligned recurrent state affects the subsequent readout, but it does not demonstrate a reproducible advantage from the correct internal drive, reliable retention of unchanged associations, or multi-seed stability.
 
 Do not run more parameter sweeps on this CPU executor. Preserve this as a bounded pilot and keep the gate open. A stronger confirmation requires a compatible, faster execution environment and a checkpoint with stable performance on both updated and unchanged keys. Only after that should DYN-4A proceed to a broader held-out task or DYN-4B language bridge.
+
+A one-time target-PC CUDA smoke procedure (managed Python 3.11 / PyTorch 2.11.0 / CUDA 12.8, RTX 4060, one seed, 900 steps, batch 64, checkpoint round-trip) is documented in [DYN4A_CUDA_SMOKE_INSTRUCTIONS.md](DYN4A_CUDA_SMOKE_INSTRUCTIONS.md). It is a bounded user-run check, not an already completed experiment.
