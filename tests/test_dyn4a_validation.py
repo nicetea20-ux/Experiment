@@ -47,6 +47,8 @@ def _replay(seed: int) -> dict:
         "seed": seed,
         "device": "cuda",
         "mode": "evaluation_only",
+        "batch_size": 64,
+        "evaluation_batches": 16,
         "evaluation": _evaluation(),
     }
 
