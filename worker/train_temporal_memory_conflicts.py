@@ -21,7 +21,7 @@ from torch.nn import functional as F
 from worker.temporal_memory_core import TemporalMemoryCore
 
 
-EVALUATION_MODES = ("internal", "frozen", "no_drive", "shuffled_goal", "reset")
+EVALUATION_MODES = ("internal", "frozen", "no_drive", "shuffled_goal", "reset", "stale_old_value")
 
 
 def make_episode_batch(
@@ -152,11 +152,16 @@ def evaluate(
                 batch_size, num_symbols, num_pairs, generator=generator, device=device
             )
             for mode in EVALUATION_MODES:
-                logits = run_episode(
-                    core, readout, observations, goal,
-                    delay_steps=delay_steps, mode=mode, generator=generator,
-                )
-                predictions = logits.argmax(dim=-1)
+                if mode == "stale_old_value":
+                    # Deliberately stale baseline: always return the value that
+                    # was associated with the goal key before the contradictory event.
+                    predictions = old_values
+                else:
+                    logits = run_episode(
+                        core, readout, observations, goal,
+                        delay_steps=delay_steps, mode=mode, generator=generator,
+                    )
+                    predictions = logits.argmax(dim=-1)
                 item = counts[mode]
                 item["overall_correct"] += int((predictions == targets).sum().item())
                 if updated_mask.any():
