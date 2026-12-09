@@ -93,6 +93,20 @@ GGUF passport — только identity/metadata preflight. Он не подтв
 
 Контракт задаёт поведение, а не конкретный Python-класс или способ реализации. Для каждого backend допускается собственная реализация.
 
+### 3.4 Автоматическое обнаружение и проверка установленной модели в конечной системе
+
+DYN-4B feasibility — первый конкретный профиль, но не шаблон с зашитым Qwen3 checkpoint. Конечная AI Girlfriend должна обнаруживать фактически загруженную модель и runtime, строить `InstalledModelProfile`, выбирать adapter из registry и запускать общий test orchestrator по capability manifest.
+
+Общие runtime/conformance tests не должны требовать `architecture == qwen3` или конкретное имя GGUF. Архитектурно специфические операции реализуются в adapter modules и подключаются по обнаруженной паре family + backend. Неизвестная архитектура должна давать понятный `unknown/unsupported` report, а не false green и не автоматическое переключение на другую модель.
+
+CI contract tests проверяют orchestrator, fake runtimes и зарегистрированные adapters на synthetic profiles. Отдельный installed-model acceptance run на машине пользователя использует фактическую модель, которую Engine действительно загружает. Эти два вида тестов не подменяют друг друга.
+
+После изменения model/shards/tokenizer/chat template/runtime binary/build/adapter version старые результаты соответствующего профиля инвалидируются. Startup preflight должен оставаться лёгким; глубокие causal и resource tests выполняются отдельными этапами. Никаких автоматических загрузок моделей, training, изменения production config или SQLite ради тестов.
+
+Полная спецификация конечного продукта: [MODEL_AGNOSTIC_RUNTIME_TESTING_REQUIREMENTS.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/MODEL_AGNOSTIC_RUNTIME_TESTING_REQUIREMENTS.md).
+
+
+
 ## 4. Аудит целевого llama.cpp b12811
 
 Текущий production app v0.2.1 загружает GGUF не напрямую в Python: `app/engines/llama_server.py` управляет отдельным `llama-server.exe` и посылает ему OpenAI-compatible HTTP запросы на `/v1/chat/completions`. Это подтверждено чтением исходника приложения. Обычный HTTP вызов не даёт Workbench доступ к произвольным скрытым слоям.
