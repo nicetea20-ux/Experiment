@@ -54,6 +54,8 @@ def test_training_harness_runs_cpu_smoke():
     assert "updated_key_accuracy" in result["evaluation"]["delay_1"]["internal"]
     assert "updated_key_old_value_rate" in result["evaluation"]["delay_1"]["internal"]
     assert "unchanged_key_accuracy" in result["evaluation"]["delay_1"]["internal"]
+    assert "shuffled_state" in result["evaluation"]["delay_1"]
+    assert "random_state" in result["evaluation"]["delay_1"]
 
     # The explicit stale baseline must fail revised-key retrieval while retaining
     # the old value for unchanged keys, which is exactly its intended behavior.
