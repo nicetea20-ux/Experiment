@@ -40,7 +40,7 @@ def test_conflicting_episode_has_unique_initial_bindings_and_one_valid_update():
 def test_training_harness_runs_cpu_smoke():
     result = training.train(
         steps=2,
-        batch_size=4,
+        batch_size=32,
         num_symbols=4,
         num_pairs=2,
         max_delay_steps=1,
@@ -54,6 +54,13 @@ def test_training_harness_runs_cpu_smoke():
     assert "updated_key_accuracy" in result["evaluation"]["delay_1"]["internal"]
     assert "updated_key_old_value_rate" in result["evaluation"]["delay_1"]["internal"]
     assert "unchanged_key_accuracy" in result["evaluation"]["delay_1"]["internal"]
+
+    # The explicit stale baseline must fail revised-key retrieval while retaining
+    # the old value for unchanged keys, which is exactly its intended behavior.
+    stale = result["evaluation"]["delay_1"]["stale_old_value"]
+    assert stale["updated_key_accuracy"] == 0.0
+    assert stale["updated_key_old_value_rate"] == 1.0
+    assert stale["unchanged_key_accuracy"] == 1.0
 
 
 def test_invalid_task_configuration_is_rejected():
