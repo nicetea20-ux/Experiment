@@ -18,6 +18,8 @@
 - [tests/test_temporal_memory_core.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_core.py) — CPU unit tests для состояния/динамики.
 - [worker/train_temporal_memory.py](https://github.com/nicetea20-ux/Experiment/blob/main/worker/train_temporal_memory.py) — headless synthetic training/evaluation harness.
 - [tests/test_temporal_memory_training.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_training.py) — тесты генератора эпизодов и training smoke.
+- [worker/train_temporal_memory_distractors.py](https://github.com/nicetea20-ux/Experiment/blob/main/worker/train_temporal_memory_distractors.py) — отдельный CPU-first runner для шести целевых и двух distractor bindings, с random / distractors-first / distractors-last ordering.
+- [tests/test_temporal_memory_distractors.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_distractors.py) — тесты уникальности связей, соответствия goal→target, позиционирования distractors и training smoke.
 - [DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md](https://github.com/nicetea20-ux/Experiment/blob/main/docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — первичный 2-binding отчёт.
 - [DYN3_CAPACITY_SCALING_RESULTS.md](https://github.com/nicetea20-ux/Experiment/blob/main/docs/DYN3_CAPACITY_SCALING_RESULTS.md) — 4/6 bindings, training budget, LTM ablation и distractor robustness.
 - [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) — каноническая траектория.
@@ -126,7 +128,7 @@ SQLite остаётся источником проверяемых событи
 
 ## 10. Воспроизводимость
 
-14 CPU unit tests прошли на локальном source-faithful mirror. GitHub source blobs, из которых реконструирована рабочая копия:
+18 CPU tests прошли на локальном source-faithful mirror (включая 4 новых теста distractor runner). GitHub source blobs, из которых реконструирована рабочая копия:
 - core: `8b0019a897dcb096b780f7f227b11c127876085e`;
 - training harness: `fa764ff9a8fbad6f061aca2718bd628603b8e94d`.
 
