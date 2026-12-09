@@ -40,6 +40,11 @@
 - [DYN-3 Temporal Memory Core](docs/DYN3_TEMPORAL_MEMORY_CORE.md) — структура прототипа.
 - [DYN-3 endogenous-goal retrieval results](docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — предварительные результаты и ограничения.
 - [DYN-3 conflicting update results](docs/DYN3_CONFLICTING_UPDATE_RESULTS.md) — multi-seed проверка обновления противоречивой ассоциации и сохранения остальных связей.
+- [DYN-3 long-delay results](docs/DYN3_LONG_DELAY_CONFLICT_RESULTS.md) — проверка того же сценария при восьми последовательных внутренних переходах.
+- [DYN-3 component ablations](docs/DYN3_COMPONENT_ABLATION_RESULTS.md) — inference-time вмешательства в STM/LTM, обмен между компартментами и time-transition с сохранением обученных весов.
+- [DYN-3 capacity/distractor results](docs/DYN3_CAPACITY_SCALING_RESULTS.md) — scaling и известный failure mode с distractors.
+
+**Текущий статус DYN-3:** конфликтный update и delay-8 subtest воспроизводятся на трёх seed; первый inference-time ablation pass показал зависимость результата от STM/LTM и обмена между ними. Общий gate всё ещё открыт: distractor robustness не подтверждена, отдельно переобученные ablated architectures не сравнивались, полный checkout replay и managed Python compatibility ожидают проверки.
 
 Qwen3-1.7B-Base остаётся временным language probe для будущего интерфейсного этапа, а не выбранной production-моделью. NC1 model selection отложен до подтверждения динамики и языковой интеграции. Не скачивать большие GGUF в рамках текущего DYN-3 этапа.
 
