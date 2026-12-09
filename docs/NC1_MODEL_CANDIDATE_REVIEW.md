@@ -41,7 +41,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 - Гибридная структура: 40 слоёв; чередование Gated DeltaNet → MoE и Gated Attention → MoE; 256 экспертов, 8 маршрутизируемых + 1 shared expert на токен.
 - Gated DeltaNet даёт линейно-рекуррентный/stateful путь внутри языковой модели, а Gated Attention сохраняет обычный attention-путь. Это особенно ценно для нашей задачи: здесь совмещены большая разреженная модель и архитектурный механизм состояния.
 - Контекст 262K native, с заявленным extension выше 1M; MTP — отдельная возможность ускорения, а не доказательство когнитивной непрерывности.
-- Community GGUF Base-конверсии существуют. Например, Q4_K_M около 21.2 GB, IQ4_XS около 18.9 GB, Q3_K_M около 16.8 GB. Конверсия сторонняя, поэтому exact file, imatrix, quantizer, hash и parity надо зафиксировать. https://huggingface.co/mradermacher/Qwen3.5-35B-A3B-Base-GGUF
+- Community GGUF Base-конверсии существуют. В репозитории mradermacher для exact Base checkpoint указаны Q4_K_M около 21.2 GB, IQ4_XS около 18.9 GB, Q3_K_M около 16.8 GB и Q2_K около 12.9 GB. Конверсия сторонняя, поэтому exact file, imatrix, quantizer, hash и parity надо зафиксировать. https://huggingface.co/mradermacher/Qwen3.5-35B-A3B-Base-GGUF
 - Архитектуру, Base-статус и параметрический состав подтверждает официальный model card/config: https://huggingface.co/Qwen/Qwen3.5-35B-A3B-Base
 
 **Почему это сильный кандидат:** это не просто MoE с большим числом параметров. Гибрид Gated DeltaNet + Attention даёт наиболее прямой путь исследовать, может ли одна высокоёмкая центральная модель сочетать sparse expert capacity с сохраняемым внутренним state.
@@ -67,8 +67,8 @@ Mixture-of-Experts позволяет иметь значительно боль
 - NVIDIA позиционирует post-trained Lightning как модель для long-running autonomous agents и agentic workflows; официальный контекст заявлен до 1M.
 - Официальный model card: https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/modelcard
 - Technical model spec: https://docs.nvidia.com/nemotron/nightly/nemotron/lightning35/README.html
-- Важная языковая оговорка: Russian присутствует среди 15 языков мультиязычного pre-training корпуса, но Russian отсутствует в официальном списке supported languages на model card и не входит в перечень языков, на которых фокусировался post-training. Это не доказывает слабый русский у Base, но делает его обязательным early gate.
-- Runtime-риск: опубликованные inference-рецепты в первую очередь ориентированы на Dynamo/vLLM и H100. Существует GGUF-путь для семейства, но конкретный Base checkpoint, конверсия, Windows CUDA и RTX 4060 не подтверждены как готовая связка. GGUF-репозиторий семейства: https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
+- Важная языковая оговорка: Base model card сообщает, что pre-training corpus включает English и ещё 19 разговорных языков, но не перечисляет их поимённо. В post-trained deployment card явно указаны шесть языков помимо английского и русского среди них нет. Это не доказывает слабый русский у Base, но Russian для exact checkpoint не подтверждён; проверка должна быть ранним gate.
+- Runtime-риск: exact Base checkpoint model card перечисляет PyTorch, Megatron-LM и NeMo, Linux и NVIDIA A100 / Blackwell / H100-80GB; RTX 4060 Ada и Windows не указаны. Оптимизированная post-trained release описывает inference через Dynamo/vLLM и серверные GPU. Существует GGUF-путь для семейства, но exact Base GGUF, конверсия, Windows CUDA и RTX 4060 не подтверждены как готовая связка. GGUF-репозиторий семейства: https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
 - Q4_K_M community-конверсия post-trained варианта указана около 25.5 GB; не подменять ей Base. Для Base нужно отдельно зафиксировать исходный checkpoint и преобразование.
 
 **Почему это сильный кандидат:** Mamba-2 даёт архитектурный stateful path, MoE увеличивает общую ёмкость при 3B активных параметров, а целевые agentic сценарии совпадают с направлением проекта.
@@ -83,7 +83,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 - Семейство поддерживает более 35 языков «из коробки» и обучено на 140+ языках; точный русский benchmark именно 26B-A4B Base в официальной карточке не приведён.
 - Context до 256K, есть multimodal image input и thinking modes. License Apache 2.0.
 - Официальная карточка: https://huggingface.co/google/gemma-4-26B-A4B
-- Community Q4_K_M GGUF Base около 16.8 GB; этот Base-вариант не имеет готового chat template и требует корректного completion/input formatting: https://huggingface.co/axteam/gemma-4-26B-A4B-GGUF
+- Community Q4_K_M GGUF Base около 16.8 GB; этот Base-вариант не имеет готового chat template и требует корректного completion/input formatting: https://huggingface.co/axteam/gemma-4-26B-A4B-GGUF. Опубликованная инструкция этой конверсии просит llama.cpp b8730 или новее; точную работу нашего b12811 всё равно надо проверить.
 - Поставщик Unsloth оценивает рекомендуемую память для 26B-A4B Q4 примерно в 16–18 GB combined RAM+VRAM до добавления KV cache: https://gemma.ai/deployment/unsloth/
 
 **Почему это сильный кандидат:** высокий total capacity, менее тяжёлый Q4 footprint, 3.8B active, Base checkpoint и широкое multilingual pretraining.
@@ -142,6 +142,21 @@ Mixture-of-Experts позволяет иметь значительно боль
 - Не превращать C в несвязанный набор агентов с независимыми целями.
 
 MoE — метод условного выделения вычислений, а не готовая теория непрерывной когнитивной деятельности. Даже крупная MoE не становится автономной системой только потому, что у неё много экспертов.
+
+## 4.1. Что уже есть в нашем llama.cpp b12811
+
+Проверка точного upstream source tag b12811 показала важное: в этом build уже определены архитектуры QWEN35, QWEN35MOE и GEMMA4, а в серверной документации присутствуют параметры:
+- --cpu-moe — держать все MoE weights на CPU;
+- --n-cpu-moe N — держать MoE weights первых N слоёв на CPU;
+- --moe-cache-mib N — выделить GPU expert cache для MoE-экспертов, оставленных на CPU.
+
+Следовательно, нельзя считать Qwen3.5/Gemma 4 и смешанное CPU/GPU размещение заведомо несовместимыми с нашим существующим b12811. Поддержка архитектур и флаги подтверждены в source tag, но реальный GGUF/CUDA inference, стабильность, скорость и корректность на RTX 4060 ещё не запускались. Не путать наличие флагов с гарантией комфортной работы.
+
+Текущая upstream-линия уже продвинулась до b13046 на 7 декабря 2026 года; в более поздних изменениях отдельно дорабатывались MoE cache и чтение экспертов. Production v0.2.1 не обновлять. Для исследования можно сравнить существующий b12811 и отдельный portable Workbench build на свежем upstream, предварительно зафиксировав точный commit и проверив регрессию. Источники:
+- https://github.com/ggml-org/llama.cpp/blob/b12811/common/arg.cpp
+- https://github.com/ggml-org/llama.cpp/blob/b12811/tools/server/README.md
+- https://github.com/ggml-org/llama.cpp/blob/b12811/gguf-py/gguf/constants.py
+- https://github.com/ggml-org/llama.cpp/releases
 
 ## 5. Как проверять именно нашу задачу
 
