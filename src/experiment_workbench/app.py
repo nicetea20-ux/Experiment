@@ -432,15 +432,56 @@ class ExperimentWorkbench(tk.Tk):
         self.model_details.configure(state="disabled")
 
     def _page_experiments(self) -> None:
+        # Keep the full experiment catalogue reachable on short screens.
+        scrollbar = ttk.Scrollbar(self.body, orient="vertical")
+        scrollbar.pack(side="right", fill="y")
+        canvas = tk.Canvas(
+            self.body, bg=BG, highlightthickness=0, borderwidth=0,
+            yscrollcommand=scrollbar.set,
+        )
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=canvas.yview)
+        content = tk.Frame(canvas, bg=BG)
+        content_window = canvas.create_window((0, 0), window=content, anchor="nw")
+
+        def update_scroll_region(_event: object | None = None) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def fit_content_width(event: tk.Event) -> None:
+            canvas.itemconfigure(content_window, width=event.width)
+
+        def scroll_with_mousewheel(event: tk.Event) -> str:
+            button = getattr(event, "num", None)
+            if button == 4:
+                units = -3
+            elif button == 5:
+                units = 3
+            else:
+                delta = getattr(event, "delta", 0)
+                units = -1 if delta > 0 else (1 if delta < 0 else 0)
+            if units:
+                canvas.yview_scroll(units, "units")
+            return "break"
+
+        def bind_mousewheel(widget: tk.Widget) -> None:
+            widget.bind("<MouseWheel>", scroll_with_mousewheel, add="+")
+            widget.bind("<Button-4>", scroll_with_mousewheel, add="+")
+            widget.bind("<Button-5>", scroll_with_mousewheel, add="+")
+            for child in widget.winfo_children():
+                bind_mousewheel(child)
+
+        content.bind("<Configure>", update_scroll_region)
+        canvas.bind("<Configure>", fit_content_width)
+
         intro = self._card(
-            self.body, "План экспериментов",
+            content, "План экспериментов",
             "Каждая кнопка запускает отдельную проверку. Состояние и результат "
             "появятся здесь и в разделе «Результаты».",
         )
         intro.pack(fill="x", pady=(0, 12))
 
         scenario_card = self._card(
-            self.body,
+            content,
             "Набор сценариев для MOT-EXP1",
             "Расширенный набор проверяет перенос между восемью предметными областями. "
             "Старый факторный набор и быстрый пилот сохранены для сравнения.",
@@ -469,6 +510,12 @@ class ExperimentWorkbench(tk.Tk):
 
         steps = [
             (
+                "DYN-4A", "Проверка воспроизводимости Temporal Memory Core",
+                "Автоматически проверяет CUDA, запускает фиксированные seed 17, 29 и 43, "
+                "перезагружает каждый checkpoint и формирует общую таблицу. Qwen не загружается.",
+                "Запустить 3 seed на GPU", self.run_dyn4a_validation, True,
+            ),
+            (
                 "MOT-EXP0", "Проверка модели",
                 "Загружает токенизатор и Qwen3, затем выполняет контрольный forward pass.",
                 "Проверить модель", self.run_model_check, True,
@@ -488,16 +535,10 @@ class ExperimentWorkbench(tk.Tk):
                 "Состояния, действия и проверяемые последствия.",
                 "Будет добавлено позже", None, False,
             ),
-            (
-                "DYN-4A", "Проверка воспроизводимости Temporal Memory Core",
-                "Автоматически проверяет CUDA, запускает фиксированные seed 17, 29 и 43, "
-                "перезагружает каждый checkpoint и формирует общую таблицу. Qwen не загружается.",
-                "Запустить 3 seed на GPU", self.run_dyn4a_validation, True,
-            ),
         ]
         self.experiment_status_labels: dict[str, tk.Label] = {}
         for code, title, description, button_text, action, available in steps:
-            card = self._card(self.body, f"{code}  ·  {title}", description)
+            card = self._card(content, f"{code}  ·  {title}", description)
             card.pack(fill="x", pady=5)
             row = tk.Frame(card, bg=PANEL)
             row.pack(fill="x", padx=18, pady=(0, 14))
@@ -517,6 +558,9 @@ class ExperimentWorkbench(tk.Tk):
             )
             state_label.pack(side="left", padx=12)
             self.experiment_status_labels[code] = state_label
+
+        bind_mousewheel(content)
+        canvas.yview_moveto(0)
 
 
     def _page_results(self) -> None:
