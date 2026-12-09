@@ -63,10 +63,27 @@ STM и LTM совместно обрабатываются одним набор
 ## 5. Интеграция и checkpoint
 
 - `read_context(state, query=None)` возвращает контекстное представление через attention к общей STM/LTM памяти. Это точка подключения будущего двустороннего языкового adapter.
-- `detached_checkpoint()` сериализует recurrent state в CPU tensors без autograd history.
-- `restore_state(checkpoint)` проверяет schema signature и формы.
-- Checkpoint хранит только динамическое состояние, не веса модели. Для полноценного восстановления нужно сохранять совместимую версию весов/Model Profile отдельно.
-- Signature защищает от несовместимых размеров/гиперпараметров, но не является fingerprint обученных весов.
+
+### 5.1. Checkpoint динамического состояния
+
+- `TemporalMemoryState.detached_checkpoint()` сериализует recurrent state в CPU tensors без autograd history.
+- `restore_state(checkpoint)` проверяет schema signature, версии и формы.
+- Этот checkpoint хранит **только динамическое состояние**, не веса модели. Signature защищает от несовместимых размеров/гиперпараметров, но не является fingerprint обученных весов.
+- Для восстановления динамического состояния между процессами нужна совместимая версия весов Core отдельно.
+
+### 5.2. Checkpoint обученных весов conflicting-update runner
+
+В `worker/train_temporal_memory_conflicts.py` добавлен отдельный bundle для повторной оценки уже обученного Core:
+
+- `--checkpoint-output PATH` сохраняет веса Core и readout (`state_dict`), архитектурную конфигурацию, training metadata, формат версии и Core signature.
+- Тензоры сохраняются на CPU; запись выполняется через временный файл с последующей атомарной заменой.
+- `--checkpoint PATH` загружает bundle, проверяет версию/конфигурацию и запускает **только evaluation**. Обучающий цикл и optimizer не создаются.
+- Загрузка использует `torch.load(..., weights_only=True)`; несовместимые версии, сигнатуры и формы весов отклоняются.
+- Сохранённые bundle не содержат optimizer state и поэтому **не предназначены для продолжения обучения**. Это компактная точка воспроизводимой inference/evaluation, а не полный snapshot состояния приложения.
+- Checkpoint хранится локально по указанному пути и не коммитится в Git. Рекомендуемое место — локальная папка run/artifacts Workbench.
+- Добавлены тесты на round-trip (метрики evaluation-only должны совпасть с исходным запуском) и отказ от неподдерживаемой версии формата.
+
+**Ограничение истории:** веса трёх прежних conflicting-update runs не сохранялись; одних JSON-метрик недостаточно, чтобы восстановить их параметры. Первый запуск после добавления API должен создать новый локальный checkpoint. Последующие оценки можно выполнять без повторного обучения.
 
 SQLite остаётся источником проверяемых событий, provenance и долговременных эпизодов. Neural STM/LTM не заменяют durable application memory.
 
@@ -83,7 +100,9 @@ SQLite остаётся источником проверяемых событи
 7. Наличие конечных градиентов через memory updater и temporal transition.
 8. Отказ на некорректных формах, времени, dtype/device и несовместимой конфигурации.
 
-**Локальный результат:** 14 tests passed на CPU в отдельной среде Python 3.13.5 / PyTorch 2.10.0+cpu. Это не запуск в Workbench managed Python 3.11 / PyTorch 2.11.0 и не тест на пользовательской RTX 4060. GitHub Actions вручную не запускался.
+**Ранее выполненные локальные проверки Core:** 14 tests passed на CPU в отдельной среде Python 3.13.5 / PyTorch 2.10.0+cpu. Это не запуск в Workbench managed Python 3.11 / PyTorch 2.11.0 и не тест на пользовательской RTX 4060.
+
+**Проверка новых checkpoint tests:** Research CI на commit `4ef0949` прошёл syntax, Ruff и общий набор (31 passed), но 4 PyTorch-dependent test modules были skipped, потому что CI не устанавливает PyTorch. Поэтому round-trip/rejection tests добавлены, но пока не исполнены в CI. Следующая проверка — один CPU-only запуск этих DYN tests в совместимом Python 3.11 / PyTorch 2.11.0 окружении; CUDA и GPU не нужны.
 
 ## 7. Предварительный no-external-query associative retrieval
 
