@@ -62,24 +62,147 @@ At six bindings, seed 1234 was also tested for 600 steps with STM increased from
 
 Simply doubling STM did not fix the six-binding failure. This does not yet isolate the cause; LTM capacity, optimization and representation interference remain open hypotheses.
 
-## 4. Interpretation
+## 4. Updated interpretation
 
 Supported:
-- With 4 bindings, a correct internal signal can causally improve retrieval without a new external query token, after sufficient training.
-- The effect appears across three independent seeds and both short and longer internal delays.
-- Training budget materially affects the apparent result.
+- Four-binding retrieval is clearly improved by the correct internal signal at 1,200 steps across three seeds.
+- Six-binding retrieval can be learned with the same core at 3,600 steps and beats frozen, zero-drive and shuffled-goal controls across three seeds.
+- Training budget and initialization materially affect the result; seed 42 is consistently weaker than seeds 1234 and 2026.
+- Increasing LTM from 12 to 24 does not reliably improve six-binding retrieval when initialization and training data are controlled.
 
 Not supported:
-- Reliable scaling to 6 bindings.
-- Autonomous creation of goals; the goal vector is constructed by the synthetic task.
-- Semantic understanding, language integration, autonomous cognitive planning, long-term autobiographical memory or consciousness.
+- Robustness to two additional distractor bindings.
+- Contradiction update and selective forgetting.
+- Reliable retrieval over substantially longer no-input intervals.
+- Autonomous generation of the goal signal.
+- Semantic language integration, autonomous cognitive planning or consciousness.
 
-The DYN-3 gate remains **open**. These results do not authorize DYN-4 language integration, NC1 model selection or production changes.
+The overall DYN-3 gate remains **open**.
 
-## 5. Next constrained step
+## 5. Follow-up replay and training-budget study (9 December 2026)
 
-1. Replay the 4- and 6-binding configurations using the checked-in repository harness, keeping the seed list and controls fixed. Use the same CPU-only environment; do not use GitHub Actions or the user's PC.
-2. If the replay confirms the four-binding effect, isolate the six-binding bottleneck with one-variable-at-a-time probes. Since STM 6→12 did not help, test LTM capacity 12→24 before changing model width or adding distractors.
-3. Do not add distractor and contradiction tasks until the six-binding retrieval control is understood. Do not start the language bridge or model search yet.
+### Execution provenance and qualification
 
-No user PC, GPU, GGUF, production runtime, SQLite schema, release asset or workflow was used or changed.
+The GitHub source files inspected for this replay were:
+
+- `worker/temporal_memory_core.py` — blob `8b0019a897dcb096b780f7f227b11c127876085e`.
+- `worker/train_temporal_memory.py` — blob `fa764ff9a8fbad6f061aca2718bd628603b8e94d`.
+
+The isolated CPU workspace used a local source-faithful mirror of the fetched implementation: same model construction order and dimensions, episode generation, optimizer, loss, gradient clipping, observation/internal update sequence and evaluation controls. The 14 unit tests were run against that workspace and passed. Training was executed in Python 3.13.5 / PyTorch 2.10.0+cpu with two CPU threads.
+
+**Important reproducibility limitation:** outbound GitHub access from the research Python container was unavailable, so the repository could not be cloned as a byte-identical checkout. The local mirror was reconstructed from the inspected GitHub source; it is not claimed to be a byte-for-byte checkout. Treat the results below as a source-faithful local replay. A strict execution against the exact repository files remains a separate reproducibility check. No GitHub Actions, user PC, GPU, GGUF or production runtime was used.
+
+### 5.1 Four bindings at 1,200 steps
+
+8 symbols, 4 unique bindings, batch 64, 1,200 optimizer steps, 1,024 held-out episodes per delay. Accuracy is percentage.
+
+| Seed | Delay | Correct internal | Frozen | Zero drive | Shuffled goal | Reset |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1234 | 1 | **76.27** | 22.75 | 21.19 | 24.71 | 10.64 |
+| 1234 | 4 | **82.62** | 23.83 | 23.83 | 23.73 | 12.50 |
+| 42 | 1 | **57.32** | 25.78 | 23.44 | 24.90 | 13.48 |
+| 42 | 4 | **54.39** | 24.61 | 23.24 | 24.22 | 12.21 |
+| 2026 | 1 | **43.85** | 25.20 | 26.17 | 23.73 | 11.82 |
+| 2026 | 4 | **48.34** | 25.20 | 25.20 | 24.41 | 13.67 |
+
+The correct internal goal beats the strongest non-correct control in all six evaluations. The seed spread remains substantial.
+
+### 5.2 Six bindings: training budget matters
+
+The goal is selected among six unique associations in an eight-symbol vocabulary. The task-aware no-goal reference is approximately 16.7%; reset is evaluated over the full vocabulary and is near 12.5%.
+
+At 1,200 steps:
+
+| Seed | Delay | Correct internal | Strongest control |
+|---:|---:|---:|---:|
+| 1234 | 1 | 19.82 | 20.02 |
+| 1234 | 4 | 22.85 | 19.04 |
+| 42 | 1 | 19.04 | 19.14 |
+| 42 | 4 | 16.31 | 16.31 |
+
+At 2,400 steps:
+
+| Seed | Delay | Correct internal | Strongest control |
+|---:|---:|---:|---:|
+| 1234 | 1 | 32.03 | 16.70 |
+| 1234 | 4 | 30.37 | 16.99 |
+| 42 | 1 | 16.99 | 16.99 |
+| 42 | 4 | 18.55 | 19.34 |
+| 2026 | 1 | 46.19 | 16.70 |
+| 2026 | 4 | 46.68 | 17.48 |
+
+All three seeds were then continued to 3,600 steps without resetting model weights or optimizer state. At 3,600 steps:
+
+| Seed | Delay | Correct internal | Frozen | Zero drive | Shuffled goal | Reset |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1234 | 1 | **61.62** | 14.55 | 17.68 | 17.77 | 12.40 |
+| 1234 | 4 | **65.82** | 13.38 | 17.38 | 18.55 | 12.30 |
+| 42 | 1 | **30.47** | 15.33 | 15.72 | 16.80 | 12.79 |
+| 42 | 4 | **33.59** | 17.97 | 16.70 | 16.41 | 12.10 |
+| 2026 | 1 | **75.49** | 16.70 | 16.99 | 16.31 | 14.65 |
+| 2026 | 4 | **80.37** | 17.87 | 14.36 | 17.38 | 10.74 |
+
+The correct internal goal beats all tested non-correct controls on both delays for all three seeds. Seed sensitivity remains substantial: seed 42 is markedly weaker.
+
+### 5.3 Matched LTM capacity comparison: 12 versus 24
+
+A paired comparison was run for six bindings at 1,200 steps on three seeds. The two models started from matched shared parameter values and received the same minibatches, goal signals, delay sequence, optimizer settings and evaluation episodes. STM remained 6; only LTM changed from 12 to 24.
+
+| Seed | Delay | LTM=12 internal | LTM=24 internal |
+|---:|---:|---:|---:|
+| 1234 | 1 | 19.82 | 17.97 |
+| 1234 | 4 | 22.85 | 17.19 |
+| 42 | 1 | 19.04 | 17.68 |
+| 42 | 4 | 16.31 | 19.63 |
+| 2026 | 1 | 17.68 | 17.58 |
+| 2026 | 4 | 19.04 | 15.33 |
+
+The larger LTM does not produce a consistent gain and is worse in most paired comparisons. Retain LTM=12. The earlier unpaired LTM=24 result must not be used as evidence that extra slots help; it was confounded by a different random initialization.
+
+### 5.4 Conclusion
+
+The six-binding task is learnable by the current core at a higher training budget, but performance is initialization-sensitive. Increasing LTM does not reliably improve it. The next unresolved question is whether the current memory update can tolerate irrelevant/distractor input without losing the association needed for internal retrieval.
+
+## 6. Distractor robustness test (9 December 2026)
+
+### Protocol
+
+- Vocabulary: 8 keys and 8 values.
+- Each episode contains 8 unique key/value bindings: 6 target-eligible bindings and 2 distractor bindings.
+- Every observation uses the same encoding. There is no distractor flag or marker.
+- The goal key is selected only among the 6 target-eligible bindings before all 8 observations are shuffled together.
+- The correct target value is determined by the unique binding paired with the goal key.
+- Core configuration is unchanged: model dimension 48, STM=6, LTM=12, 4 heads, 1 memory layer, batch 64, AdamW, learning rate 0.001, weight decay 0.0001, gradient clipping 1.0, delay sampled from 1–4.
+- Training budget: 3,600 optimizer steps for each of seeds 1234, 42 and 2026.
+- Evaluation: 1,024 held-out episodes per seed and delay; correct internal goal, frozen, zero drive, shuffled goal and reset controls.
+- Device: CPU, Python 3.13.5, PyTorch 2.10.0+cpu, two CPU threads.
+
+The generator was sanity-checked on 512 episodes: all 8 keys and all 8 values were unique, and the goal key always mapped to the labelled target value.
+
+### Results
+
+| Seed | Delay | Correct internal | Frozen | Zero drive | Shuffled goal | Reset |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1234 | 1 | 12.60% | 12.60% | 12.60% | 12.60% | 13.28% |
+| 1234 | 4 | 13.38% | 13.38% | 13.38% | 13.38% | 14.75% |
+| 42 | 1 | 12.21% | 12.21% | 12.21% | 12.21% | 14.16% |
+| 42 | 4 | 12.99% | 12.99% | 12.99% | 12.99% | 11.62% |
+| 2026 | 1 | 13.18% | 13.18% | 13.18% | 13.18% | 13.48% |
+| 2026 | 4 | 13.38% | 13.38% | 13.38% | 13.38% | 12.30% |
+
+The task's uniform eight-class reference is 12.5%. Across all three seeds the correct internal goal produces no measurable gain over frozen, zero-drive or shuffled-goal controls. The near-identical control scores indicate that the trained model has not learned useful goal-conditioned retrieval in this configuration. Training loss stayed around 2.08 (approximately the eight-class uniform cross-entropy level) throughout the 3,600-step budget.
+
+This is a negative result for the current six-target-plus-two-distractor configuration; it is not evidence that every form of distractor handling is impossible.
+
+**Interpretation boundary:** this experiment tested internal selection among eight stored associations after eight sequential observations. It did not test language, self-generated goals or consciousness. DYN-3 remains open.
+
+## 7. Next constrained step
+
+Isolate whether failure is caused primarily by sequence recency / STM eviction or by interference from the extra associations. Keep all model, optimizer and training settings unchanged. Compare two position-only conditions with the same six target-eligible bindings and two distractor bindings:
+
+1. **Distractors first:** present the two distractor bindings before the six target bindings, so the final six observations are all target-eligible.
+2. **Distractors last:** present the six target bindings before the two distractors, so two target bindings are displaced from six-slot STM and must be retained through the shared longer-term state.
+
+Use the same three seeds, 3,600 training steps, delays 1 and 4, and all existing controls. Do not combine this with contradiction updates, longer delays, LTM/STM size changes or model-width changes.
+
+The CPU runs used a source-faithful local mirror reconstructed from inspected GitHub files; strict byte-identical checkout replay remains pending because the research container could not reach GitHub. No GitHub Actions, user PC, GPU, GGUF or production runtime was used.
