@@ -39,7 +39,7 @@ Workbench может использовать иную лёгкую модель
 
 Первичный ограниченный поиск и source audit RWKV-7 / CTM / Ouro / CfC/LTC завершены 8 декабря. Дополнение 9 декабря добавило source audit Continuous Memory Machines (CMM) и выбрало один рабочий маршрут — clean-room temporal-memory core по принципам CMM с CfC/LTC-inspired state transition, интегрированный с языковой моделью. Актуальная единая последовательность, критерии и ограничения закреплены в [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md).
 
-DYN-2 (GGUF/model identity baseline) остаётся отдельным завершённым/частично открытым этапом паспортизации. Следующая активная работа — DYN-3 prototype, а не новый NC1 shortlist и не загрузка большой модели. CMM reference code не копировать: в публичном репозитории не обнаружена явная лицензия. Использовать paper как архитектурный источник, писать оригинальный модуль.
+DYN-2 (GGUF/model identity baseline) остаётся отдельным этапом паспортизации. DYN-3 core, checkpoint/restore, CPU training harness и unit tests уже добавлены; предварительная задача endogenous-goal associative retrieval дала сильный эффект на простом наборе, но слабое преимущество на увеличенном. Общий DYN-3 gate остаётся открытым. Результаты: [DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md](DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md). Следующая работа — controlled scaling этого же механизма, а не новый NC1 shortlist и не загрузка большой модели. CMM reference code не копировать: использовать paper как архитектурный источник и поддерживать оригинальную реализацию.
 
 ### GGUF passport DYN-2 — реализован и проверен
 
