@@ -83,7 +83,7 @@ STM и LTM совместно обрабатываются одним набор
 - Checkpoint хранится локально по указанному пути и не коммитится в Git. Рекомендуемое место — локальная папка run/artifacts Workbench.
 - Добавлены тесты на round-trip (метрики evaluation-only должны совпасть с исходным запуском) и отказ от неподдерживаемой версии формата.
 
-**Ограничение истории:** веса трёх прежних conflicting-update runs не сохранялись; одних JSON-метрик недостаточно, чтобы восстановить их параметры. Первый запуск после добавления API должен создать новый локальный checkpoint. Последующие оценки можно выполнять без повторного обучения.
+**Ограничение истории:** веса трёх прежних conflicting-update runs не сохранялись; одних JSON-метрик недостаточно, чтобы восстановить их параметры. Первый новый checkpoint был создан в ограниченном pilot run (seed 17, 900 steps, batch 16) и остался локальным. Повторный запуск CLI в evaluation-only режиме дал полностью идентичный JSON evaluation. Бинарные веса в Git не коммитились.
 
 SQLite остаётся источником проверяемых событий, provenance и долговременных эпизодов. Neural STM/LTM не заменяют durable application memory.
 
@@ -100,9 +100,14 @@ SQLite остаётся источником проверяемых событи
 7. Наличие конечных градиентов через memory updater и temporal transition.
 8. Отказ на некорректных формах, времени, dtype/device и несовместимой конфигурации.
 
-**Ранее выполненные локальные проверки Core:** 14 tests passed на CPU в отдельной среде Python 3.13.5 / PyTorch 2.10.0+cpu. Это не запуск в Workbench managed Python 3.11 / PyTorch 2.11.0 и не тест на пользовательской RTX 4060.
+**Ранее выполненные локальные проверки Core:** 14 tests passed на CPU в отдельной среде Python 3.13.5 / PyTorch 2.10.0+cpu.
 
-**Проверка новых checkpoint tests:** Research CI на commit `4ef0949` прошёл syntax, Ruff и общий набор (31 passed), но 4 PyTorch-dependent test modules были skipped, потому что CI не устанавливает PyTorch. Поэтому round-trip/rejection tests добавлены, но пока не исполнены в CI. Следующая проверка — один CPU-only запуск этих DYN tests в совместимом Python 3.11 / PyTorch 2.11.0 окружении; CUDA и GPU не нужны.
+**Актуальная targeted regression после добавления DYN-4A controls:** четыре DYN-specific test modules — **23 passed за 4.49 секунды** на Python 3.13.5 / PyTorch 2.10.0+cpu. Проверены Core, training, distractor, conflicting-update, checkpoint round-trip, rejection несовместимой версии, а также наличие shuffled-state/random-state controls. Все три целевых source blobs побайтно совпали с GitHub main:
+- runner: `8d26d06dcc878183c0b4960f82c976a9c7f51f17`;
+- tests: `af277485cdc014e7cc4e5dce8f61e7851323dcff`;
+- Core: `8b0019a897dcb096b780f7f227b11c127876085e`.
+
+Research CI на commit `4ef0949` прошёл syntax, Ruff и общий набор (31 passed), но 4 PyTorch-dependent test modules были skipped, потому что CI не устанавливает PyTorch. Supported Workbench Python 3.11 / PyTorch 2.11.0 runtime и пользовательская RTX 4060 в этих тестах не использовались. Это ограничение остаётся открытым.
 
 ## 7. Предварительный no-external-query associative retrieval
 
@@ -131,19 +136,15 @@ SQLite остаётся источником проверяемых событи
 
 Следовательно, текущий результат — **прототип с предварительным proof-of-mechanism на малой synthetic task**, а не пройденный DYN-3 gate.
 
-## 9. Следующий ограниченный шаг
+## 9. Текущий статус DYN-3 и переход к DYN-4A
 
-Шесть associations дают reproducible internal-goal retrieval на трёх seed при 3,600 train steps, но с заметной чувствительностью к инициализации. Парный тест LTM 12 → 24 не показал устойчивого улучшения. Тест 6 target-eligible + 2 distractor bindings провалился на трёх seed: correct internal, frozen, zero-drive и shuffled controls остались на уровне около 12–13.5%.
+Шесть associations дают reproducible internal-goal retrieval на трёх seed при 3,600 train steps, но с заметной чувствительностью к инициализации. Парный тест LTM 12 → 24 не показал устойчивого улучшения. Тест 6 target-eligible + 2 distractor bindings провалился на трёх seed; distractors-first/last не показали, что проблема сводится к STM recency/eviction.
 
-Следующий эксперимент — position-only diagnostic:
-1. **Distractors first:** две отвлекающие связи перед шестью целевыми; после записи последние шесть observation — целевые.
-2. **Distractors last:** шесть целевых связей перед двумя distractors; две старейшие целевые связи вытесняются из шестислотовой STM.
-3. Оставить архитектуру, STM=6, LTM=12, model_dim=48, optimizer, 3,600 steps, delay range и controls неизменными.
-4. Повторить обе позиции на тех же трёх seed и held-out evaluations.
+Попытка ограничить порог до 6 relevant + 1 distractor не дала метрик: 3,600-step run превысил 180-секундный CPU execution limit, а 600-step smoke превысил 120-секундный limit. Это не отрицательный результат модели. Дальнейшие capacity/position sweeps на данном исполнителе остановлены; distractor robustness остаётся открытым ограничением.
 
-Это отделит проблему recency/STM eviction от общей интерференции дополнительных ассоциаций. Не добавлять в эти прогоны contradiction update, новые размеры памяти или более длинные интервалы.
+Для DYN-4A в конфликтный runner добавлены shuffled-state и random-state controls. Один pilot run (seed 17, 900 steps, batch 16) показал, что замена состояния состоянием другого эпизода резко снижает retrieval, однако correct internal goal не превосходит no-drive/shuffled-goal, а unchanged-key accuracy остаётся очень низкой. Полный протокол: [DYN4A_NO_INPUT_CAUSAL_PILOT.md](DYN4A_NO_INPUT_CAUSAL_PILOT.md). **DYN-4A gate не пройден**; это partial state-dependence evidence, а не causal proof of useful internal dynamics.
 
-Все следующие задачи остаются CPU-first и синтетическими. Большие модели, GGUF, GPU benchmark, production файлы и пользовательский ПК пока не требуются.
+Не проводить дополнительные parameter sweeps на текущем CPU исполнителе. Следующая сильная проверка требует более производительного или supported Workbench runtime. Большие модели, GGUF, production файлы и SQLite schema v2 в эти эксперименты не вовлекать.
 
 ## 10. Воспроизводимость
 
