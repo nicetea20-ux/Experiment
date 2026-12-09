@@ -1,7 +1,7 @@
 # DYN-1 — архитектурный обзор и план проверок
 
 **Дата проверки:** 8 декабря 2026 года  
-**Статус:** DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Архитектура не выбрана; следующий этап — DYN-2 и проверка профиля production-модели.  
+**Статус:** DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Архитектура не выбрана. NC1 model selection ведётся отдельно; актуальный shortlist находится в [NC1_MODEL_CANDIDATE_REVIEW.md](NC1_MODEL_CANDIDATE_REVIEW.md).
 **Область:** AI Girlfriend Next / Experiment Workbench  
 **Целевое оборудование:** Windows 10, RTX 4060 8 GB VRAM, RAM 16 GB, Intel Core i5.
 
@@ -262,6 +262,6 @@ Looped reasoning — это не autonomous no-input processing. Ouro интер
 
 DYN-1 закрыт как ограниченный обзор и source-audit shortlist. Никакая архитектура не выбрана.
 
-Следующий этап — DYN-2: точная идентификация текущей Qwen3-4B Q4 Ruadapt и baseline ПК. Спецификация и первый read-only прототип GGUF паспорта описаны в [DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md). Прототип в ветке `feat/gguf-model-fingerprint-20261208` добавляет чтение metadata и tensor descriptors без загрузки weights, но пока не прошёл локальные Windows-тесты и не включён в stable build.
+DYN-2 passport и read-only inspector теперь реализованы в Experiment main; CI и Windows portable build проверены, пользователь получил паспорт текущего Ruadapt GGUF. Точная byte-level identity/upstream provenance не установлена из-за несовпадения SHA с опубликованным Q4_K_M файлом. Эти данные остаются reference для DYN и не блокируют NC1. Продолжение DYN-3/DYN-4 должно проверять no-input state transition и causal usefulness, а не только cache continuation.
 
 **Текущий вывод:** у нас есть четыре направления, пригодные для первых проверок, и ясные опровергающие тесты. Готового решения автономной непрерывной когнитивной деятельности пока нет. Архитектура остаётся открытой до экспериментов.
