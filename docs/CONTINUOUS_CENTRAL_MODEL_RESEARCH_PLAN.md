@@ -2,7 +2,7 @@
 
 **Обязательное руководство для ИИ-ассистента:** [AI_Girlfriend_Next/Skills.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/Skills.md) — общий operational guide двух репозиториев и порядок чтения исследовательских документов.
 
-**Дата:** 8 декабря 2026 года  
+**Дата:** 9 декабря 2026 года  
 **Статус:** согласованное направление исследования; архитектура, модель и реализация НЕ утверждены  
 **Актуальность:** исходная версия 8 декабря зафиксировала требования и DYN gates. С 9 декабря конкретный маршрут выбран в [единой траектории Neural Core v2.0](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md): вариант B — clean-room temporal-memory core по принципам CMM с CfC/LTC-inspired state transition, интегрированный с языковой моделью. Этот документ остаётся методическим источником критериев DYN-3…DYN-7 и ресурсной политики; он не задаёт отдельный список активных моделей. NC1 selection отложен до причинно подтверждённой двусторонней языковой интеграции.  
 
@@ -234,26 +234,52 @@ Experiment Workbench отвечает за исследование, воспр�
 
 **Gate DYN:** профиль Ruadapt и оборудования нужен как контрольная точка для окончательной ресурсной оценки. Он не блокирует NC1 source search, shortlist или первичное сравнение других моделей. NC1 может начинаться и продолжаться независимо; перед финальным допуском выбранной конфигурации потребуются её точный профиль/backend и реальные измерения на целевом ПК.
 
-### DYN-3 — проверка существующих механизмов
+### DYN-3 — clean-room temporal-memory core
 
-- [ ] Создать отдельные минимальные тесты для наиболее перспективных архитектур без изменения AI Girlfriend Next.
-- [ ] Проверить возможность обновления латентного/рекуррентного состояния без пользовательского токена.
-- [ ] Проверить, участвуют ли параметры центральной модели в этих обновлениях.
-- [ ] Проверить, использует ли глубокий когнитивный путь то же состояние.
-- [ ] Измерить вычислительную стоимость одного внутреннего шага и устойчивость state continuation.
+**Статус на 9 декабря:** реализован экспериментальный Core и несколько CPU synthetic harnesses; общий DYN-3 gate **открыт**. Подробный актуальный маршрут и архитектурные критерии находятся в [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md).
 
-**Gate:** минимум один воспроизводимый кандидат демонстрирует реальный центральный recurrent path или документально обоснованный вывод, что проверенные варианты не подходят.
+- [x] Реализовать clean-room Active state + STM/LTM matrices + shared memory updater.
+- [x] Добавить time-dependent transition и отдельный no-observation path.
+- [x] Добавить checkpoint/restore и CPU-first synthetic training/evaluation harness.
+- [x] Проверить 2/4/6 associations, LTM 12→24, distractors-first/last и contradictory update/selective retrieval.
+- [x] Зафиксировать результаты и отрицательные исходы в reports; конфликтный harness прошёл свои unit tests (3 passed) и multi-seed test.
+- [ ] Проверить longer internal delays на неизменённой задаче.
+- [ ] Выполнить раздельные ablations STM, LTM, shared updater и temporal transition/internal drive.
+- [ ] Повторить tests/CLI из полного checkout GitHub main, а не только source-faithful mirror отдельных blob-файлов.
+- [ ] Подтвердить совместимость в managed Workbench Python 3.11 / PyTorch 2.11.0.
 
-### DYN-4 — причинная и функциональная проверка
+**Ключевые ограничения результата:** distractor robustness не подтверждена; goal пока подаётся synthetic harness; conflicting update доказывает корректный retrieval на маленькой задаче, а не физическое стирание старого следа. Это не доказывает автономную генерацию целей, языковую интеграцию или субъективный опыт.
 
-- [ ] Сравнить режимы: без обновлений, с постоянным рекуррентным обновлением, с замороженным состоянием и с абляцией постоянного пути.
-- [ ] Проверить зависимость нового состояния от предыдущего состояния и значимых событий.
-- [ ] Проверить сохранение релевантной информации, устойчивость к шуму, забывание/затухание и отсутствие тривиального attractor collapse.
-- [ ] Проверить, что состояние причинно влияет на последующее внимание, интерпретацию, прогнозирование или выбор действия.
-- [ ] Отделить результат внутреннего пути от эффекта внешнего prompt, скриптов, таймера и отдельной модели.
-- [ ] Сохранить отрицательные результаты, провести ablation и повторить тесты на отложенных сценариях.
+**Gate DYN-3:** не пройден до выполнения оставшихся проверок и отдельного решения по distractor failure. Не запускать NC1, большие GGUF или тяжёлые GPU-тесты для обхода открытого gate.
 
-**Gate:** функциональная динамика подтверждена независимыми тестами, а не только визуализацией активаций или самоотчётом модели.
+#### Последующие отдельные гипотезы после базовой серии DYN-3
+
+Эти направления приняты как перспективные, но пока **не реализованы и не входят в ближайший DYN-3 run**:
+
+1. **Multi-timescale write cadence:** Active state обновляется на каждом внутреннем шаге, STM — часто, LTM — избирательно/реже. Не добавлять новую матрицу и не увеличивать LTM slots без доказательств; текущий baseline — LTM=12. Сравнить always-write с фиксированным cadence и gating на одинаковых весах/эпизодах.
+2. **Prediction Error:** отдельный typed signal от явного сравнения prediction и observed outcome. Novelty не равна importance. Нужны zero/shuffled/random/irrelevant controls; текущий internal_drive не вычисляет PE.
+3. **Application Memory consolidation:** та же центральная LLM может предлагать ограниченные фоновые объединения/обобщения/исправления; Core проверяет provenance, owner, status, version и обратимость. Без второй постоянной LLM, Sleep Runtime и online weight updates.
+4. **Reflective retrieval:** логировать query, retrieved candidates, provenance и фактическое использование evidence; проверять полезность объективными результатами/коррекциями, не self-report. Первый этап — аудит/простые правила, без online RL.
+5. **Synthetic Replay:** генерировать синтетические сценарии из подтверждённых failure modes (distractors, contradictions, delays, competing goals, stale retrieval); train и held-out sets версионировать и разделять, private conversations исключить. Production weights не обновлять автоматически.
+
+### DYN-4A — no-input dynamics и causal proof
+
+- [ ] Сравнить ordinary observation update, внутренний update без нового observation, frozen state, reset, shuffled state и random state.
+- [ ] Измерить зависимость нового состояния от предыдущего, полезность удержанной информации, state diversity и attractor/collapse risk.
+- [ ] Проверить устойчивость на длинных последовательностях и held-out задачах; сохранить baseline и ablation controls.
+- [ ] Доказать, что эффект не сводится к prompt leakage, таймеру, пустому токену, случайному drift или self-report.
+
+**Gate DYN-4A:** воспроизводимое причинное преимущество no-input transition на held-out задачах.
+
+### DYN-4B — двусторонняя интеграция с языковой моделью
+
+- [ ] Передавать скрытые языковые представления в temporal-memory Core.
+- [ ] Возвращать Core state в последующую языковую обработку через обучаемый adapter/modulation, а не только текстом в prompt.
+- [ ] Проверить causal effect внутреннего состояния на retrieval, интерпретацию, прогноз или действие при одинаковом внешнем тексте.
+- [ ] Проверить обратное влияние языковой обработки на обновление Core.
+- [ ] Сохранить frozen/reset/shuffled/random controls и русскоязычные held-out сценарии.
+
+**Gate DYN-4B:** двусторонняя интеграция с общим состоянием доказана; NC1 selection остаётся отложенным до прохождения обоих DYN-4A/B gates.
 
 ### DYN-5 — ресурсный и длительный тест
 
