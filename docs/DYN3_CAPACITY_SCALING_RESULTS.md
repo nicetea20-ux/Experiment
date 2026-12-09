@@ -273,3 +273,10 @@ Move to **conflicting update / selective forgetting** on a clean associative tas
 6. Keep the existing core and CPU-first protocol. Start with a small number of bindings and several seeds; do not combine this with distractors, memory-size changes, model-width changes or longer delays.
 
 After a stable contradiction/update result, test longer no-input intervals, then perform the planned STM/LTM/shared-updater/temporal-transition ablations. Strict byte-identical checkout replay remains a separate reproducibility task.
+
+
+## Compatibility caveat — 9 December 2026
+
+The repository declares Python support as **>=3.11,<3.13** in pyproject.toml. The isolated managed ML environment pins **torch==2.11.0** in requirements-engine.txt. The exploratory runs documented here used **Python 3.13.5 + PyTorch 2.10.0+cpu**, which is outside the declared Python range and does not match the managed engine's PyTorch pin.
+
+These results demonstrate behavior in the available CPU research environment only. They do **not** certify compatibility with the supported Workbench configuration. The current compute container has no Python 3.11 interpreter installed, so a supported-environment replay remains pending.
