@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 
 # Place this script beside ExperimentWorkbench.exe.
