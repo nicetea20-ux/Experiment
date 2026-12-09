@@ -1,7 +1,7 @@
 # DYN-3 — Temporal Memory Core: prototype v0.1
 
 **Дата:** 9 декабря 2026 года  
-**Статус:** каркас и CPU training/evaluation harness реализованы. На простой synthetic task найден сильный предварительный эффект внутреннего goal signal; на более сложной задаче результат слабый. Общий DYN-3 gate не пройден.  
+**Статус:** prototype v0.1 и CPU harness реализованы. На 4 и 6 associations внутренний goal signal улучшает retrieval при достаточном training budget; результат чувствителен к seed. Парный тест LTM 12 → 24 не дал стабильного выигрыша. Добавление двух distractor bindings привело к провалу retrieval на всех трёх seed. DYN-3 gate остаётся открытым.  
 **Репозиторий:** [nicetea20-ux/Experiment](https://github.com/nicetea20-ux/Experiment)
 
 ## 1. Назначение
@@ -18,7 +18,8 @@
 - [tests/test_temporal_memory_core.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_core.py) — CPU unit tests для состояния/динамики.
 - [worker/train_temporal_memory.py](https://github.com/nicetea20-ux/Experiment/blob/main/worker/train_temporal_memory.py) — headless synthetic training/evaluation harness.
 - [tests/test_temporal_memory_training.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_training.py) — тесты генератора эпизодов и training smoke.
-- [DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md](https://github.com/nicetea20-ux/Experiment/blob/main/docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — отчёт с seed/control results.
+- [DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md](https://github.com/nicetea20-ux/Experiment/blob/main/docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — первичный 2-binding отчёт.
+- [DYN3_CAPACITY_SCALING_RESULTS.md](https://github.com/nicetea20-ux/Experiment/blob/main/docs/DYN3_CAPACITY_SCALING_RESULTS.md) — 4/6 bindings, training budget, LTM ablation и distractor robustness.
 - [TRAJECTORY_NEURAL_CORE.md](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) — каноническая траектория.
 
 ## 3. Состав состояния
@@ -111,14 +112,22 @@ SQLite остаётся источником проверяемых событи
 
 ## 9. Следующий ограниченный шаг
 
-Углублять тот же эксперимент, не меняя архитектуру и не возобновляя поиск моделей:
+Шесть associations дают reproducible internal-goal retrieval на трёх seed при 3,600 train steps, но с заметной чувствительностью к инициализации. Парный тест LTM 12 → 24 не показал устойчивого улучшения. Тест 6 target-eligible + 2 distractor bindings провалился на трёх seed: correct internal, frozen, zero-drive и shuffled controls остались на уровне около 12–13.5%.
 
-1. Увеличить количество associations последовательно: 2 → 4 → 6.
-2. Добавить distractor bindings и irrelevant observations.
-3. Добавить contradiction/update episodes: изменить ранее записанную ассоциацию новым событием и проверить, какую версию извлекает система.
-4. Увеличить длительность no-input interval и число internal steps.
-5. Повторить каждую конфигурацию несколькими seed и оценивать held-out distributions.
-6. Провести ablation STM/LTM/shared updater/temporal path.
-7. Только после стабильного результата перейти к более сложной внутренней цели и языковому bridge.
+Следующий эксперимент — position-only diagnostic:
+1. **Distractors first:** две отвлекающие связи перед шестью целевыми; после записи последние шесть observation — целевые.
+2. **Distractors last:** шесть целевых связей перед двумя distractors; две старейшие целевые связи вытесняются из шестислотовой STM.
+3. Оставить архитектуру, STM=6, LTM=12, model_dim=48, optimizer, 3,600 steps, delay range и controls неизменными.
+4. Повторить обе позиции на тех же трёх seed и held-out evaluations.
+
+Это отделит проблему recency/STM eviction от общей интерференции дополнительных ассоциаций. Не добавлять в эти прогоны contradiction update, новые размеры памяти или более длинные интервалы.
 
 Все следующие задачи остаются CPU-first и синтетическими. Большие модели, GGUF, GPU benchmark, production файлы и пользовательский ПК пока не требуются.
+
+## 10. Воспроизводимость
+
+14 CPU unit tests прошли на локальном source-faithful mirror. GitHub source blobs, из которых реконструирована рабочая копия:
+- core: `8b0019a897dcb096b780f7f227b11c127876085e`;
+- training harness: `fa764ff9a8fbad6f061aca2718bd628603b8e94d`.
+
+Вычислительный контейнер не имел прямого доступа к GitHub, поэтому byte-identical checkout replay остаётся отдельной задачей. Отчёт о масштабировании, LTM comparison и distractor test: [DYN3_CAPACITY_SCALING_RESULTS.md](DYN3_CAPACITY_SCALING_RESULTS.md).
