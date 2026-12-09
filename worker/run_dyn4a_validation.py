@@ -192,6 +192,10 @@ def write_markdown_report(path: Path, summary: dict[str, Any]) -> None:
         "reset",
         "stale_old_value",
     )
+    def pct(metrics: dict[str, Any], key: str) -> str:
+        value = metrics.get(key)
+        return f"{100 * float(value):.1f}%" if value is not None else "—"
+
     for seed_result in summary["seeds"]:
         evaluation = seed_result.get("evaluation", {})
         for delay in ("delay_1", "delay_4"):
@@ -200,15 +204,12 @@ def write_markdown_report(path: Path, summary: dict[str, Any]) -> None:
                 metrics = delay_data.get(mode, {})
                 if not metrics:
                     continue
-
-                def pct(key: str) -> str:
-                    value = metrics.get(key)
-                    return f"{100 * float(value):.1f}%" if value is not None else "—"
-
                 lines.append(
                     f"| {seed_result['seed']} | {delay.removeprefix('delay_')} | {mode} "
-                    f"| {pct('updated_key_accuracy')} | {pct('unchanged_key_accuracy')} "
-                    f"| {pct('updated_key_old_value_rate')} | {pct('overall_accuracy')} |"
+                    f"| {pct(metrics, 'updated_key_accuracy')} "
+                    f"| {pct(metrics, 'unchanged_key_accuracy')} "
+                    f"| {pct(metrics, 'updated_key_old_value_rate')} "
+                    f"| {pct(metrics, 'overall_accuracy')} |"
                 )
     if summary.get("failure"):
         lines.extend(["", "## Failure", "", str(summary["failure"])])
