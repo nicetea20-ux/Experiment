@@ -492,6 +492,7 @@ def _write_report(path: Path, preflight: dict[str, Any], summary: dict[str, Any]
         "",
         "The Qwen checkpoint was frozen. Only the new Temporal Memory Core and bridge adapters were trained.",
         "The query prompt did not contain the history messages; history was passed to the Core as separate language observations.",
+        "Core context is added as a residual to the final normalized hidden vector before lm_head; this pilot tests next-token choice, not transformer attention-layer modulation or free-form generation.",
         "",
         "## Held-out evaluation",
         "",

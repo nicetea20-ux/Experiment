@@ -54,6 +54,8 @@ DYN-4A показал на узкой synthetic retrieval task, что episode-s
 4. Полученный hidden representation проходит через неизменённую output head исходной модели; оценивается выбор ответа по token ID, проверенному tokenizer preflight.
 5. Если exact model output path не удаётся подтвердить сравнением обычного logits с ручным base-model + output-head path, эксперимент останавливается; не использовать архитектурно случайный hook.
 
+**Граница первого bridge:** Core residual добавляется к последнему normalized hidden vector непосредственно перед `lm_head`. Это минимально проверяемый Core-conditioned next-token prediction path. Он не демонстрирует modulation внутренних attention layers, изменение hidden states ранних слоёв или полноценную свободную multi-token генерацию; такие варианты не следует заявлять по итогам DYN-4B-1.
+
 Qwen weights остаются frozen. Adapter/Core обучаются на train split; base model не дообучается и не модифицируется.
 
 ## 4. Контроли
