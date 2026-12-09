@@ -13,11 +13,17 @@ import json
 import random
 import time
 from pathlib import Path
+import sys
 from typing import Any
 
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
+
+if __package__ in {None, ""}:
+    # The Workbench launches workers by file path; add the bundle/repo root so
+    # package imports work both for "python -m worker..." and direct execution.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from worker.temporal_memory_core import TemporalMemoryCore, TemporalMemoryState
 
