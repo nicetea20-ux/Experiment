@@ -276,7 +276,7 @@ Looped reasoning — это не autonomous no-input processing. Ouro интер
 - Не менять стабильную AI Girlfriend Next v0.2.1, SQLite schema v2, Production Engine или release assets.
 - Не объявлять architecture, internal state или neural activity доказательством субъективного опыта.
 
-**Следующий шаг:** DYN-3 clean-room temporal-memory prototype в Experiment Workbench. На этом этапе не требуется запуск на ПК пользователя; сначала реализуются малые воспроизводимые CPU/synthetic tests в лабораторной среде и проверяется интерфейс state_in/state_out/advance_internal.
+**Обновление 9 декабря, после реализации:** clean-room temporal-memory core, CPU training harness и первый synthetic endogenous-goal retrieval experiment уже добавлены в Experiment. Первичные результаты и ограничения находятся в [DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md](DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md). Следующий шаг — проверить масштабирование того же механизма на более сложных задачах и нескольких seed; новый архитектурный поиск и пользовательский GPU пока не нужны.
 
 ## 10. Addendum — Continuous Memory Machines (source audit 9 декабря 2026)
 
@@ -333,3 +333,12 @@ CMM закрывает важный пробел между обычной token
 - CfC/LTC paper: https://www.nature.com/articles/s42256-022-00556-7
 - Apache-2.0 CfC implementation: https://github.com/raminmh/CfC
 
+
+
+## 11. DYN-3 implementation and first no-query result (9 декабря 2026)
+
+После выбора варианта B в Experiment добавлен оригинальный [Temporal Memory Core](../worker/temporal_memory_core.py) с STM/LTM, shared memory transformer, explicit time transition, `advance_observation`, `advance_internal`, checkpoint/restore и context readout. Добавлены [unit tests](../tests/test_temporal_memory_core.py), CPU [training harness](../worker/train_temporal_memory.py) и [отчёт эксперимента](DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md).
+
+На synthetic associative task из четырёх символов и двух уникальных key/value bindings система после записи получает внутренний goal signal только через `advance_internal` и выбирает сохранённое значение без нового внешнего query. В трёх seed accuracy составила 95.9–100% на отложенных эпизодах, против примерно 45–52% для frozen/zero/shuffled controls. При усложнении до восьми символов и четырёх bindings результат снизился до 24–26% при chance 12.5%, с небольшим преимуществом над controls.
+
+Это предварительный proof-of-mechanism для использования внутреннего сигнала в retrieval, не демонстрация самостоятельно возникающих целей, общей когнитивной деятельности или сознания. DYN-3 остаётся открыт: требуются масштабирование, distractors, contradiction update, selective forgetting, длительные переходы, multiple seeds и held-out evaluations. Языковая интеграция не реализована.
