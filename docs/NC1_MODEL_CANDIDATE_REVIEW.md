@@ -33,7 +33,44 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 ## 2. Кандидаты, которые действительно соответствуют новому уровню поиска
 
-### A. Qwen3.5-35B-A3B-Base — главный архитектурный ориентир первого прохода
+### A. Qwen4-35B-A3B — приоритетный high-capacity hybrid MoE кандидат
+
+- Официальная модель: https://huggingface.co/Qwen/Qwen4-35B-A3B
+- Тип: Pre-training + Post-training; не Base-only. Лицензия Apache 2.0.
+- Основная языковая модель: 35B параметров, около 3B active per token; дополнительно 20B n-gram / PLE embeddings и 2B MTP. В карточке отдельно перечислены эти компоненты.
+- 40 слоёв: на каждые четыре слоя три Gated DeltaNet + MoE и один Qwen Sparse Attention + MoE. 256 экспертов, 8 routed + 1 shared; native context 1,048,576.
+- Архитектурно это особенно интересное сочетание: высокоёмкая sparse MoE модель плюс recurrent/linear Gated DeltaNet в 3/4 слоёв и sparse attention в остальных. N-gram PLE — крупная обученная lookup-таблица; это не само по себе изменяемое автономное когнитивное состояние.
+- Официальный GGUF: https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF. Q4_K_M — 32.9 GB, Q2_K — 27.9 GB; MTP Q4_0 sidecar — 1.09 GB. PLE weights используют IQ4_NL.
+- Ключевой механизм: при стандартном lazy-mode auto PLE n-gram table лениво отображается с диска и не обязана быть резидентной целиком в RAM. Это снижает RAM pressure, но делает работу зависимой от дискового чтения и cache behavior. Нельзя считать 20B PLE «бесплатными»: реальная latency/IO на SATA SSD обязана быть измерена.
+- Официальный GGUF README: https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF
+- PR llama.cpp #33626 добавил полноценные правки для 40-layer Qwen4 35B: Qwen4Moe/Qwen4 model aliases при конвертации, отдельный 40-layer model type, tokenizer qwen4 и другие исправления. Он слит 3 декабря 2026 года: https://github.com/ggml-org/llama.cpp/pull/33626
+- Поэтому production runtime AI Girlfriend v0.2.1 (llama.cpp b12811, tag commit от 27 ноября) нельзя считать полностью совместимым с этим точным Qwen4 checkpoint. В b12811 уже есть часть qwen4exp кода под предшественник Qwen3.8 48-layer, но Qwen4-specific fixes из #33626 отсутствуют. В tag b13046 (commit 90cbf22, 7 декабря) они уже присутствуют. Для Qwen4 нужен отдельный исследовательский build на post-#33626 commit; production v0.2.1 не обновлять.
+- Official model card/config: https://huggingface.co/Qwen/Qwen4-35B-A3B
+
+**Почему это приоритет:** среди найденных кандидатов это один из самых прямых вариантов большой модели с 3B active compute и встроенным Gated DeltaNet state path, без необходимости самим собирать её центральную языковую часть.
+
+**Ограничения:** Q4 GGUF файл 32.9GB не отражает resident RSS полностью, поскольку PLE table лениво читается с диска. Но main weights, expert working set, KV, runtime buffers и игра всё равно требуют памяти. Нет оснований объявлять модель пригодной для 16GB RAM. Русское качество exact checkpoint ещё нужно сравнить с Ruadapt. DeltaNet state обновляется при обработке токенов; автономное полезное обновление в тишине не доказано.
+
+#### Внешнее локальное измерение — важно, но не переносить напрямую
+
+В публичном тестовом отчёте от 5 декабря 2026 Qwen4 Q4_K_M запускалась на RTX 4060 Laptop 8GB с llama.cpp b12977. В конфигурации с 32 CPU expert layers и GPU expert cache 2.3GB автор получил около 33.8 tokens/s на короткой и длинной chat-постановке; в другом тесте 64K input было 37.2 tokens/s. Но машина имела Intel i7-13620H, 61GiB RAM, быстрый Samsung 990 Pro NVMe и Ubuntu. В длинной session-проверке process-tree RSS достигал около 23GiB, VRAM около 7.3GiB, температура 66°C и мощность 65W. Это доказывает, что 8GB GPU сами по себе не исключают Qwen4; это НЕ доказывает запуск с 16GB RAM, SATA SSD, менее мощным i5 и одновременной игрой. Источник и команды: https://gist.github.com/akynte/4f252e4a9fa3e152f7351f19c6837fb8
+
+### B. Qwen3.8-Flash-Next — архитектурный upper-bound/reference, не локальный кандидат
+
+- Официальная модель: https://huggingface.co/Qwen/Qwen3.8-Flash-Next
+- Это experimental preview архитектуры, на которой основан Qwen4; Pre-training + Post-training. Лицензия модели — qwen-community-1.0, не Apache 2.0.
+- 125B основных параметров, около 6B active; дополнительно 51B n-gram embeddings и 4B MTP.
+- 48-layer architecture: 3 Gated DeltaNet + MoE blocks на каждый Qwen Sparse Attention + MoE layer; 512 routed experts, 10 routed + 1 shared.
+- QSA работает по micro-blocks, Gated Residual модифицирует потоки через data-dependent read/write gates. Это очень интересная архитектура для исследования единой high-capacity recurrent/sparse когнитивной модели.
+- GGUF от ggml-org: https://huggingface.co/ggml-org/Qwen3.8-Flash-Next-GGUF. IQ4_NL около 102GB, Q2_K около 83.1GB, NVFP4 около 129GB; MTP sidecar Q4_0 около 2.2GB и отдельный DFlash draft model.
+- В официальной model card нет явного подтверждения русского языка, поэтому русский остаётся отдельной проверкой.
+- Тег llama.cpp b12811 уже содержит qwen4exp architecture path для 48-layer Qwen3.8 preview, в отличие от более поздних Qwen4-specific 40-layer conversion changes. Но гигантский GGUF и PLE table делают Qwen3.8 непригодной для резидентной работы на текущей машине при любом разумном размещении.
+
+**Роль:** архитектурный upper-bound и источник идей по Gated DeltaNet + QSA + PLE + Gated Residual, а не модель, которую следует скачивать на ПК NiceTEA.
+
+
+
+### C. Qwen3.5-35B-A3B-Base — Base-контроль архитектуры Qwen3.5
 
 - Официальный Base checkpoint: https://huggingface.co/Qwen/Qwen3.5-35B-A3B-Base
 - Тип: только предварительное обучение (Base), Apache 2.0. Карточка позиционирует его как checkpoint для исследований, in-context experiments и последующей адаптации, а не как готовый чат-ассистент.
@@ -48,7 +85,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 **Ограничения:** Q4-веса сами по себе превышают физическую RAM 16 GB. Размещение части модели в 8GB VRAM и части в RAM теоретически возможно, но оставляет ограниченный запас под Windows, KV/state и игру. Более низкая квантизация уменьшает файл ценой качества. State обновляется при обработке токенов; автономное полезное обновление в quiet mode не доказано. Base checkpoint требует отдельной проверки input serializer и возможной адаптации, не следует ожидать готового agentic поведения.
 
-### B. Qwen3.6-35B-A3B — более новый post-trained родственник для сравнения
+### D. Qwen3.6-35B-A3B — post-trained sibling для сравнения
 
 - Официальный checkpoint: https://huggingface.co/Qwen/Qwen3.6-35B-A3B
 - 35B total / 3B activated; та же общая гибридная схема Gated DeltaNet + MoE + Gated Attention, 256 experts, 8 routed + 1 shared; checkpoint проходит pre-training и post-training.
@@ -58,7 +95,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 **Роль в исследовании:** сравнить архитектурно близкий post-trained checkpoint с Qwen3.5-35B-A3B-Base. Это позволит разделить вклад самой архитектуры/ёмкости и вклад post-training. Не называть его Base: опубликованный Qwen3.6 checkpoint — post-trained. Русское качество exact checkpoint всё равно тестируется, а не выводится из общего бренда Qwen.
 
-### C. NVIDIA Nemotron 3.5 Lightning 30B-A3B-Base — наиболее интересный Mamba/MoE кандидат
+### E. NVIDIA Nemotron 3.5 Lightning 30B-A3B-Base — наиболее интересный Mamba/MoE кандидат
 
 - Официальный Base checkpoint: https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Base-BF16
 - Тип: pre-trained Base без SFT, RL и distillation; отдельные post-trained и NVFP4 варианты существуют.
@@ -75,7 +112,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 **Ограничения:** наиболее серьёзные риски — русский язык, лицензия OpenMDW, целевой runtime/consumer GPU, доступность качественной квантовки именно Base и общий memory footprint. Рассматривать в первую очередь как архитектурно сильный research candidate, а не обещать его запуск на текущем ПК.
 
-### D. Gemma 4 26B-A4B — high-capacity MoE Base для сравнения
+### F. Gemma 4 26B-A4B — high-capacity MoE Base для сравнения
 
 - Официальный pre-trained checkpoint: https://huggingface.co/google/gemma-4-26B-A4B
 - Отдельный instruction-tuned вариант имеет суффикс -it; не смешивать его с Base.
@@ -90,7 +127,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 **Ограничения:** на нашем ПК это не автоматически «помещается». Нужен запас под Windows, KV cache, runtime и игру. В архитектуре нет заявленного Mamba/Gated-DeltaNet recurrent path: для целевой непрерывной динамики нужно исследовать вариант B из Skills.md — интегрированный обучаемый neural state circuit, а не считать MoE достаточно само по себе.
 
-### E. gpt-oss-20B — низший по ёмкости, но полезный memory/performance control
+### G. gpt-oss-20B — низший по ёмкости, но полезный memory/performance control
 
 - Официальная модель: https://huggingface.co/openai/gpt-oss-20b
 - 20.9B total / 3.61B active; MXFP4 checkpoint 12.8 GiB.
@@ -101,7 +138,7 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 **Роль:** нижняя граница сравнения high-capacity MoE на более реалистичном для текущей памяти весовом footprint. Это post-trained модель, не Base; официальный training description указывает в основном English text data. Русское качество и длительный режим требуют отдельного теста. Это не основной DYN-кандидат: обычная MoE/Transformer сама по себе не даёт persistent recurrent update.
 
-### F. GLM-4.7-Flash — дополнительный MoE reference, не приоритетный кандидат
+### H. GLM-4.7-Flash — дополнительный MoE reference, не приоритетный кандидат
 
 - Официальная модель: https://huggingface.co/zai-org/GLM-4.7-Flash
 - 30B-A3B MoE; MIT; ориентирована на reasoning, coding и agentic tasks.
@@ -113,23 +150,26 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 ## 3. Сравнение по архитектурной применимости
 
-| Кандидат | Total / active | Модельный профиль | Stateful архитектура | Q4 / доступный файл | Главный риск |
+| Кандидат | Total / active (и спец. веса) | Профиль | Stateful архитектура | Q4 artifact | Класс для NC1 |
 |---|---:|---|---|---:|---|
-| Qwen3.5-35B-A3B-Base | 35B / 3B | Base, Apache | Gated DeltaNet + Attention + MoE | Q4_K_M ~21.2 GB; IQ4_XS ~18.9 GB | весовой footprint и необходимость адаптации Base |
-| Qwen3.6-35B-A3B | 35B / 3B | Post-trained, Apache | Gated DeltaNet + Attention + MoE | Q4_K_M ~20.5 GB + MTP file | весовой footprint; post-trained не равен Base |
-| Nemotron 3.5 Lightning Base | 30B / 3B | Base, OpenMDW | Mamba-2 + MoE + Attention | Base quant не подтверждён; post-trained GGUF крупнее | Windows/RTX4060 runtime, Russian post-training gap |
-| Gemma 4 26B-A4B | 25.2B / 3.8B | Base, Apache | MoE + attention; no recurrent path documented | Q4_K_M ~16.8 GB | общий memory headroom и необходимость state circuit |
-| gpt-oss-20B | 20.9B / 3.61B | Post-trained, Apache | MoE Transformer; no recurrent path documented | MXFP4 checkpoint 12.8 GiB | Russian quality and remaining RAM for Windows/game |
-| GLM-4.7-Flash | 30B / 3B | Post-trained, MIT | MoE Transformer; no recurrent path documented | Q4_K_M ~18.9 GB | Russian not listed; backend/weight fit |
+| Qwen4-35B-A3B | 35B / 3B + 20B PLE + 2B MTP | Post-trained, Apache | Gated DeltaNet + QSA + MoE + PLE | Q4_K_M 32.9 GB; PLE lazy-loaded | Приоритетный, но RAM/I/O риск |
+| Qwen3.8-Flash-Next | 125B / 6B + 51B PLE + 4B MTP | Post-trained preview, qwen-community-1.0 | Gated DeltaNet + QSA + MoE + PLE | IQ4_NL ~102 GB; Q2_K 83.1 GB | Архитектурный upper-bound, не локальный |
+| Qwen3.5-35B-A3B-Base | 35B / 3B | Base, Apache | Gated DeltaNet + Attention + MoE | Q4_K_M ~21.2 GB; IQ4_XS ~18.9 GB | Приоритетный hybrid Base |
+| Qwen3.6-35B-A3B | 35B / 3B | Post-trained, Apache | Gated DeltaNet + Attention + MoE | Q4_K_M ~20.5 GB + MTP file | Сильный sibling для сравнения |
+| Nemotron 3.5 Lightning Base | 30B / 3B | Base, OpenMDW | Mamba-2 + MoE + Attention | Exact Base quant не подтверждён | Архитектурно сильный, runtime gap |
+| Gemma 4 26B-A4B | 25.2B / 3.8B | Base, Apache | MoE + attention; no recurrent path documented | Q4_K_M ~16.8 GB | Вариант B, ближе по memory |
+| gpt-oss-20B | 20.9B / 3.61B | Post-trained, Apache | MoE Transformer; no recurrent path documented | MXFP4 checkpoint 12.8 GiB | Lower-memory MoE control |
+| GLM-4.7-Flash | 30B / 3B | Post-trained, MIT | MoE Transformer; no recurrent path documented | Q4_K_M ~18.9 GB | Дополнительный reference, язык не подтверждён |
 
 Эта таблица не является рейтингом интеллекта. Параметры, active parameters, file size, runtime и architecture-specific state — разные измерения.
 
 ## 4. Соответствие трём архитектурным семействам Skills.md
 
 **A. Единая recurrent/looped/high-capacity model**
-- Главные кандидаты: Qwen3.5-35B-A3B-Base и Nemotron 3.5 Lightning Base.
-- Qwen сочетает Gated DeltaNet, Gated Attention и MoE. Nemotron сочетает Mamba-2, MoE и Attention.
-- Нужно проверить, как их recurrent state сохраняется/обновляется между вызовами и можно ли создать внутренний state transition без внешнего пользовательского события.
+- Главные кандидаты: Qwen4-35B-A3B, Qwen3.5-35B-A3B-Base и Nemotron 3.5 Lightning Base.
+- Qwen4/Qwen3.8 сочетают Gated DeltaNet, Qwen Sparse Attention, MoE и n-gram PLE; Qwen3.5 сочетает DeltaNet, ordinary Gated Attention и MoE; Nemotron — Mamba-2, MoE и Attention.
+- Qwen3.8 — архитектурный reference, а Qwen4 — реальный local inference кандидат при условии memory/I/O preflight.
+- Нужно проверить, как recurrent state сохраняется/обновляется между вызовами и можно ли создать внутренний state transition без внешнего пользовательского события.
 
 **B. Центральная мощная модель + интегрированный нейронный контур**
 - Gemma 4 26B-A4B Base, gpt-oss-20B или другая высокоёмкая MoE может быть центральным языковым интеллектом.
@@ -143,20 +183,22 @@ Mixture-of-Experts позволяет иметь значительно боль
 
 MoE — метод условного выделения вычислений, а не готовая теория непрерывной когнитивной деятельности. Даже крупная MoE не становится автономной системой только потому, что у неё много экспертов.
 
-## 4.1. Что уже есть в нашем llama.cpp b12811
+## 4.1. Что уже есть в нашем llama.cpp b12811 — точная граница совместимости
 
-Проверка точного upstream source tag b12811 (nightly от 27 ноября 2026 года) показала важное: в этом build уже определены архитектуры QWEN35, QWEN35MOE и GEMMA4, а в серверной документации присутствуют параметры:
-- --cpu-moe — держать все MoE weights на CPU;
-- --n-cpu-moe N — держать MoE weights первых N слоёв на CPU;
-- --moe-cache-mib N — выделить GPU expert cache для MoE-экспертов, оставленных на CPU.
+Проверен неизменяемый tag commit 00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f от 27 ноября 2026 года, а не только текущее содержимое master.
 
-Следовательно, нельзя считать Qwen3.5/Gemma 4 и смешанное CPU/GPU размещение заведомо несовместимыми с нашим существующим b12811. Поддержка архитектур и флаги подтверждены в source tag, но реальный GGUF/CUDA inference, стабильность, скорость и корректность на RTX 4060 ещё не запускались. Не путать наличие флагов с гарантией комфортной работы. Текущая upstream-линия на 7 декабря достигла b13046; более новые изменения отдельно улучшали MoE expert cache и direct-I/O чтение экспертов. Production не обновлять; сравнение b12811 с отдельной актуальной Workbench-сборкой — отдельная исследовательская задача.
+- В tag присутствуют архитектурные записи QWEN35MOE, QWEN4EXP и GEMMA4; есть MoE placement flags --cpu-moe, --n-cpu-moe, --moe-cache-mib и --lazy-mode.
+- Однако QWEN4EXP в b12811 — предшествующий 48-layer path для Qwen3.8-Flash-Next: src/models/qwen4exp.cpp поддерживает case 48. Это не означает полной поддержки Qwen4-35B-A3B.
+- PR #33626 был слит 3 декабря 2026 года. Он добавил для Qwen4 35B отдельный 40-layer model type (case 40), aliases Qwen4Moe* / Qwen4* при конвертации, tokenizer qwen4 и прочие исправления: https://github.com/ggml-org/llama.cpp/pull/33626.
+- Эти Qwen4-specific изменения присутствуют в tag b13046 (commit 90cbf22e99562f00938dfbc679994686301a49ed, 7 декабря 2026), но отсутствуют в pinned b12811 tag. Следовательно, текущий AI Girlfriend v0.2.1 binary нельзя объявлять Qwen4-compatible только из-за наличия QWEN4EXP enum.
+- Qwen3.8 GGUF использует qwen4exp и его 48-layer path, но сам файл около 102 GB IQ4_NL и не является кандидатом для этой машины.
+- Qwen3.5-35B/Gemma4 architecture identifiers и MoE offload flags в b12811 присутствуют; exact model load/CUDA performance всё равно не проверяли.
 
-Текущая upstream-линия уже продвинулась до b13046 на 7 декабря 2026 года; в более поздних изменениях отдельно дорабатывались MoE cache и чтение экспертов. Production v0.2.1 не обновлять. Для исследования можно сравнить существующий b12811 и отдельный portable Workbench build на свежем upstream, предварительно зафиксировав точный commit и проверив регрессию. Источники:
-- https://github.com/ggml-org/llama.cpp/blob/b12811/common/arg.cpp
-- https://github.com/ggml-org/llama.cpp/blob/b12811/tools/server/README.md
-- https://github.com/ggml-org/llama.cpp/blob/b12811/gguf-py/gguf/constants.py
-- https://github.com/ggml-org/llama.cpp/releases
+Для Qwen4 требуется отдельный исследовательский build на commit после #33626, например b13046. Не обновлять stable v0.2.1. Source proof:
+- b12811 pinned src/models/qwen4exp.cpp: https://github.com/ggml-org/llama.cpp/blob/00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f/src/models/qwen4exp.cpp
+- Qwen4 support merge: https://github.com/ggml-org/llama.cpp/commit/74e7f44650e264c311e777cd894e24f9847dc050
+- b13046 exact source: https://github.com/ggml-org/llama.cpp/blob/b13046/src/models/qwen4exp.cpp
+- b12811 flags: https://github.com/ggml-org/llama.cpp/blob/00d5c142c8c7c0212d0933afa43ebdccd6ccaa8f/common/arg.cpp
 
 ## 5. Как проверять именно нашу задачу
 
@@ -178,53 +220,64 @@ MoE — метод условного выделения вычислений, �
 - KV cache/state и runtime buffers идут поверх весов;
 - offloaded эксперты требуют RAM и/или перемещений через PCIe;
 - mmap/pagefile может позволить процессу открыться, но не гарантирует устойчивую низкую latency или приемлемый I/O;
-- активные параметры уменьшают вычисления, но не размер полного набора доступных весов.
+- PLE lazy-load уменьшает resident RAM, но создаёт зависимость от скорости SSD и cache hit rate;
+- active parameters уменьшают вычисления, но не размер полного набора доступных весов.
 
 Предварительная оценка:
-- **Gemma 4 26B-A4B Q4** — самая близкая к потенциальной проверке на 24GB combined, но заявленные 16–18GB уже не включают KV cache. Нужны короткий контекст, грамотный split и проверка запаса при игре. Нельзя обещать game coexistence.
-- **gpt-oss-20B MXFP4** — лучший нижний memory reference; official 12.8 GiB checkpoint и claim for 16GB machines, но остаётся мало запаса на 16GB RAM, а русский не подтверждён.
-- **Qwen3.5-35B-A3B-Base Q4** — архитектурно сильнее для stateful route, но 21GB весов без KV требует крайне напряжённого split; Q3/Q4-IQ уменьшают footprint ценой качества. Нельзя считать его практически резидентным на текущей машине без измерения.
-- **Qwen3.6-35B-A3B Q4** — около 20.5GB weights plus optional MTP file; аналогичный memory blocker.
-- **Nemotron 3.5 Base** — Base quantization and consumer Windows runtime не зафиксированы; community post-trained quants слишком велики для уверенного допуска.
-- **GLM-4.7-Flash Q4** — примерно 18.9GB before KV/runtime; Russian support not verified.
+- **Qwen4-35B-A3B Q4_K_M** — 32.9GB file, но 20B PLE table лениво читается с диска. Это меняет расчёт: важнее оценить resident main weights, CPU expert working set, GPU expert cache и фактические PLE disk reads. Независимый тест на RTX 4060 Laptop 8GB получил около 34 tokens/s Q4, но использовал i7-13620H, 61GiB RAM и NVMe; длинная сессия достигла примерно 23GiB process-tree RSS. Этот результат доказывает 8GB VRAM feasibility при большом host RAM, но не переносится на 16GB RAM + SATA.
+- **Qwen3.8-Flash-Next** — IQ4_NL GGUF около 102GB, Q2_K около 83.1GB; исключить как local-resident candidate на текущем ПК, сохранить как архитектурный reference.
+- **Qwen3.5-35B-A3B-Base Q4** — около 21.2GB без специальной PLE lazy table; сильный recurrent Base, но полный resident footprint/placement остаётся тяжёлым.
+- **Qwen3.6-35B-A3B Q4** — около 20.5GB weights plus optional MTP; сравнить с Base, но total weight footprint также высокий.
+- **Gemma 4 26B-A4B Q4** — около 16.8GB; самый близкий по raw file size, но это ещё без KV/runtime, и ей может потребоваться integrated state circuit по варианту B.
+- **gpt-oss-20B MXFP4** — 12.8GiB weights, lower-memory reference; не имеет собственного persistent recurrent path, русский надо проверить.
+- **Nemotron 3.5 Base** — сильный Mamba-2/MoE research candidate, но exact Base quant и supported Windows/RTX4060 runtime не установлены.
+- **GLM-4.7-Flash Q4** — примерно 18.9GB; дополнительный reference из-за неподтверждённого русского и отсутствия recurrent path.
 
-На текущем этапе нельзя назначать 30B MoE «комфортной на CPU» только по числу активных параметров. Точная скорость зависит от CPU, memory bandwidth, backend, expert placement и transfers. Точная модель процессора пользователя ещё не зафиксирована.
+Предварительный итог по железу: Qwen4 — главный кандидат для memory-placement preflight, но не объявлен помещающимся. Наиболее релевантный сторонний тест показал, что 8GB GPU хватает при 61GB RAM и NVMe; наш лимит в 16GB RAM и SATA — более жёсткий. Следующий шаг — моделирование memory split до загрузки полного checkpoint и только затем короткий smoke-test, без игры. Game coexistence — отдельный и более строгий gate. Скорость нельзя переносить с чужого i7/NVMe на наш i5/SATA.
 
 ## 7. Правильный следующий порядок NC1
 
-### NC1-A — сравнить exact Base/post-trained checkpoints и architecture
-1. Приоритетно сверить Qwen3.5-35B-A3B-Base против Qwen3.6-35B-A3B post-trained sibling.
-2. Провести source/quant/runtime/license audit Nemotron 3.5 Lightning Base, особенно русскоязычный pre-training vs post-training и Windows/RTX4060 support.
-3. Проверить Gemma 4 26B-A4B Base как более реалистичный memory candidate.
-4. Оставить gpt-oss-20B как более компактный MoE capacity baseline; GLM-4.7-Flash — только дополнительный reference из-за языкового пробела.
+### NC1-A — exact checkpoint and architecture audit
+1. Приоритетно сверить Qwen4-35B-A3B: exact GGUF composition, PLE lazy-load, 40-layer support в b13046 и фактическое memory layout.
+2. Сравнить Qwen4 с Qwen3.5-35B-A3B-Base и Qwen3.6-35B-A3B, отделяя вклад post-training, PLE и архитектуры.
+3. Оставить Qwen3.8-Flash-Next как reference по масштабу и QSA/PLE; исключить из локального download plan по размеру.
+4. Проверить Gemma 4 26B-A4B Base как candidate for architecture B.
+5. Проверить Nemotron 3.5 Base runtime/language and keep gpt-oss-20B as lower-memory MoE control; GLM-4.7-Flash remains secondary.
 
-### NC1-B — отфильтровать по памяти до скачивания больших весов
-- Получить реальные размеры конкретных checkpoint/quant и контекстных буферов.
-- Спроектировать placement: какие веса в VRAM, какие в RAM, что происходит с неактивными expert blocks, когда нужна подкачка и возможен ли устойчивый pinned/working set.
-- Не загружать полные файлы на ПК пользователя, пока расчёт не показывает реалистичный RAM/VRAM headroom.
-- Предпочитать качественный 4-bit/4-bit-like вариант; не снижать до Q2/Q3 только ради запуска, если качество central intelligence становится неприемлемым.
+### NC1-B — memory placement preflight до скачивания больших весов
+- Получить реальные размеры exact checkpoint/quant и контекстных буферов.
+- Для Qwen4 разложить память: main model weights / experts on CPU, GPU expert cache, lazy PLE read working set, KV/state, mmap/pagefile, runtime buffers.
+- Сделать консервативную оценку с Windows и 16GB RAM; учесть оба SATA SSD, не предполагать NVMe.
+- Не скачивать полный Qwen4 GGUF на ПК пользователя, пока модель не показывает реалистичный working set в пределах RAM/VRAM с запасом. Не считать paging/pagefile устойчивой резидентностью.
+- Предпочитать качественный 4-bit/4-bit-like вариант; не снижать до Q2 только ради запуска, если качество central intelligence становится неприемлемым.
 
 ### NC1-C — sequential smoke tests
 - Проверять одну модель за раз и с одинаковым context/test corpus.
 - Качество русского языка и сложных когнитивных задач сравнивать с Ruadapt reference, но не ожидать идентичного размера/стиля.
-- Измерить resident/peak memory, tokens/s, latency, CPU/GPU, temperature, energy и memory paging.
+- Сначала краткий load/smoke test без игры: resident/peak memory, tokens/s, latency, CPU/GPU, temperature, energy и PLE/expert I/O.
 - Отдельно проверить короткий quiet update loop и активную фазу.
-- Только потом проводить длительный прогон и game-coexistence.
+- Только после доказательства memory headroom проводить длительный прогон; game-coexistence — последний, более строгий gate.
 
 ### DYN follow-up — не смешивать с NC1
-После model/backend shortlist провести causal proof: state continuation, no-external-event internal update, frozen/random controls, held-out tasks и влияние на последующую обработку. MoE expert routing, MTP или thinking tokens сами по себе не проходят этот gate.
+После model/backend shortlist провести causal proof: state continuation, no-external-event internal update, frozen/random controls, held-out tasks и влияние на последующую обработку. MoE expert routing, PLE lookup, MTP или thinking tokens сами по себе не проходят этот gate.
 
 ## 8. Вывод на данный момент
 
-**NC1 должен быть направлен на высокоёмкие sparse MoE и гибридные MoE/SSM/linear-recurrent модели, а не на микромодели 1.5–2.6B как целевые решения. Победителя нет.**
+**NC1 должен быть направлен на высокоёмкие sparse MoE и гибридные MoE/SSM/linear-recurrent модели; победителя пока нет.**
 
-Самый интересный прямой кандидат по сочетанию Base-checkpoint, total/active capacity и Gated DeltaNet — Qwen3.5-35B-A3B-Base. Самый интересный альтернативный recurrent hybrid — Nemotron 3.5 Lightning Base (Mamba-2 + MoE), но у него серьёзные языковые и runtime gaps. Gemma 4 26B-A4B Base — возможный компромисс по memory footprint, если будет доказан качественный русский и интегрируемая state circuit. gpt-oss-20B — более компактная control MoE, не целевая DYN architecture.
+Qwen4-35B-A3B — самый интересный новый кандидат: high-capacity MoE + Gated DeltaNet/QSA + 20B lazy-loaded PLE, но его реальный RAM/I/O профиль может не пройти требования 16GB RAM + SATA и игры. Qwen3.5-35B-A3B-Base остаётся сильным Base-контролем той же hybrid family без гигантской PLE таблицы. Nemotron 3.5 Base — альтернативный Mamba-2/MoE путь, но runtime/language gaps существенны. Gemma 4 26B-A4B Base остаётся вариантом B (large central model + integrated state circuit). Qwen3.8-Flash-Next — архитектурный upper-bound, не локальная цель из-за примерно 102GB IQ4 GGUF. gpt-oss-20B — lower-memory MoE control.
 
-Первое инженерное ограничение, которое предстоит честно проверить, — не активный FLOP count, а возможность удерживать весь необходимый экспертный набор/working set и состояние в памяти с достаточным резервом для Windows и foreground workload.
+Первое инженерное ограничение, которое предстоит честно проверить, — не active FLOP count, а возможность удерживать полезный expert working set, PLE access и состояние без paging thrash и с достаточным резервом для Windows/foreground workload.
 
 ## 9. Источники
 
 ### Qwen
+- Qwen4-35B-A3B model card: https://huggingface.co/Qwen/Qwen4-35B-A3B
+- Qwen4 official GGUF/PLE notes: https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF
+- Qwen4 support PR merged in llama.cpp: https://github.com/ggml-org/llama.cpp/pull/33626
+- Qwen3.8 preview model: https://huggingface.co/Qwen/Qwen3.8-Flash-Next
+- Qwen3.8 GGUF sizes: https://huggingface.co/ggml-org/Qwen3.8-Flash-Next-GGUF
+- External RTX 4060 8GB Qwen4 field test (with 61GiB RAM): https://gist.github.com/akynte/4f252e4a9fa3e152f7351f19c6837fb8
 - Base model card: https://huggingface.co/Qwen/Qwen3.5-35B-A3B-Base
 - Base config: https://huggingface.co/Qwen/Qwen3.5-35B-A3B-Base/blob/main/config.json
 - Newer post-trained sibling: https://huggingface.co/Qwen/Qwen3.6-35B-A3B
