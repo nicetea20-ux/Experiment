@@ -39,6 +39,7 @@
 - [Единая траектория Neural Core v2.0](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/TRAJECTORY_NEURAL_CORE.md) — канонический маршрут и gates.
 - [DYN-3 Temporal Memory Core](docs/DYN3_TEMPORAL_MEMORY_CORE.md) — структура прототипа.
 - [DYN-3 endogenous-goal retrieval results](docs/DYN3_ENDOGENOUS_GOAL_RETRIEVAL_RESULTS.md) — предварительные результаты и ограничения.
+- [DYN-3 conflicting update results](docs/DYN3_CONFLICTING_UPDATE_RESULTS.md) — multi-seed проверка обновления противоречивой ассоциации и сохранения остальных связей.
 
 Qwen3-1.7B-Base остаётся временным language probe для будущего интерфейсного этапа, а не выбранной production-моделью. NC1 model selection отложен до подтверждения динамики и языковой интеграции. Не скачивать большие GGUF в рамках текущего DYN-3 этапа.
 
