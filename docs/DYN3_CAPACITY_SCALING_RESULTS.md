@@ -205,4 +205,6 @@ Isolate whether failure is caused primarily by sequence recency / STM eviction o
 
 Use the same three seeds, 3,600 training steps, delays 1 and 4, and all existing controls. Do not combine this with contradiction updates, longer delays, LTM/STM size changes or model-width changes.
 
+The reusable runner is [worker/train_temporal_memory_distractors.py](https://github.com/nicetea20-ux/Experiment/blob/main/worker/train_temporal_memory_distractors.py); placement is selected with `--placement random|distractors_first|distractors_last`. Its generator and smoke tests are in [tests/test_temporal_memory_distractors.py](https://github.com/nicetea20-ux/Experiment/blob/main/tests/test_temporal_memory_distractors.py).
+
 The CPU runs used a source-faithful local mirror reconstructed from inspected GitHub files; strict byte-identical checkout replay remains pending because the research container could not reach GitHub. No GitHub Actions, user PC, GPU, GGUF or production runtime was used.
