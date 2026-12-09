@@ -41,6 +41,8 @@ Workbench может использовать иную лёгкую модель
 
 DYN-2 (GGUF/model identity baseline) остаётся отдельным этапом паспортизации. DYN-3 core, checkpoint/restore и CPU harness реализованы. В synthetic retrieval внутренний goal signal улучшал результат на 4 и 6 bindings, но два distractor bindings разрушили преимущество; position-only diagnostic не объяснил провал простой STM recency/eviction. Парный LTM 12 → 24 test не дал стабильного выигрыша. Новый conflicting update/selective retrieval experiment прошёл на трёх seed: средняя точность internal goal составила 99.7–100% для изменённого ключа и 99.9–100% для неизменённых связей на задержках 1/4; controls заметно слабее. Его unit/smoke suite: 3 passed. Подробные метрики, environment и ограничения: [DYN3_CONFLICTING_UPDATE_RESULTS.md](DYN3_CONFLICTING_UPDATE_RESULTS.md). **DYN-3 gate остаётся открытым:** distractor robustness не подтверждена; впереди longer internal intervals, component ablations, full checkout replay и managed Python compatibility. NC1 shortlist, большие модели и GPU не требуются.
 
+Будущее направление Workbench — **Synthetic Replay**: генерация воспроизводимых синтетических задач на основе подтверждённых failure modes (distractors, contradictory updates, long delays, competing goals, stale retrieval и provenance errors). Каждый корпус и prompt manifest должен иметь версию/hash; train и held-out наборы разделяются, held-out остаётся неизменным при подборе параметров. Личные переписки не используются. Это исследовательская инфраструктура, а не механизм автоматического обновления весов production-модели. На текущем этапе отдельный Synthetic Replay pipeline ещё не реализован и не должен расширять текущий DYN-3 прогон.
+
 ### GGUF passport DYN-2 — реализован и проверен
 
 [Спецификация паспорта GGUF](DYN2_GGUF_MODEL_FINGERPRINT_SPEC.md) и read-only inspector находятся в Experiment main. Research CI под Python 3.11/Ruff/pytest и Windows portable build прошли; пользователь проверил реальный Ruadapt GGUF. Паспорт является baseline/reference, а не инструментом выбора похожей модели и не предварительным условием NC1. Точная byte-level identity/upstream provenance пользовательского файла остаётся неподтверждённой из-за несовпадения SHA с опубликованным Q4_K_M файлом RefalMachine.
@@ -110,6 +112,7 @@ Experiment Workbench — отдельное приложение. Из AI Girlfr
 - Каждый запуск получает уникальный ID.
 - Сохраняются версия модели, конфигурация, версии библиотек, дата, параметры, сценарии и контрольные суммы.
 - Ошибки и отрицательные результаты сохраняются так же тщательно, как положительные.
+- Синтетические replay-корпуса имеют version/hash и отдельный immutable held-out split; данные пользователя и личные переписки не используются.
 - Большие веса, активации и результаты исключаются из Git.
 
 ## 3. Пользовательский интерфейс
