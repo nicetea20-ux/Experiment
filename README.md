@@ -53,7 +53,7 @@
 
 **Current active stage — DYN-4B adapter feasibility:** DYN-4B-1 on Qwen3-1.7B-Base/HF is frozen as a negative pilot. The read-only GGUF inspector has now successfully parsed one first-available local file (`RUadapt Q4_K_M.gguf`); its upstream provenance is unknown and no SHA-256 was calculated. This file is only a temporary compatibility fixture, not the final model choice. Next: fingerprint the actual llama.cpp executable/version/build/args, then proceed to a no-training feasibility probe. The model-adapter contract and final installed-model test runner remain model-agnostic. The exact runtime audit found no generic stable layer-write API through llama-server HTTP, but the b12811 direct C API has an input-embedding path worth testing. No new seeds, training, model downloads, or production changes until the feasibility gate passes. Protocol: [DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md](docs/DYN4B_MODEL_ADAPTER_NEUTRAL_REDESIGN.md).
 
-Модельные веса не входят в пакет приложения. Выбирается уже имеющаяся локальная папка Hugging Face Transformers. Каталог модели открывается только для чтения; GGUF passport поддерживается отдельным read-only инспектором с копированием отчёта в clipboard, но модельные веса не загружаются автоматически.
+Модельные веса не входят в пакет приложения. Выбирается уже имеющаяся локальная папка Hugging Face Transformers. Каталог модели открывается только для чтения; GGUF passport поддерживается отдельным read-only инспектором с копированием отчёта в clipboard (кнопка включена в rolling Windows build), но модельные веса не загружаются автоматически.
 
 ## Windows-приложение
 
