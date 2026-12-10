@@ -109,4 +109,9 @@ exit /b %errorlevel%
   if($proc.ExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $($proc.ExitCode). Inspect report; do not retry blindly." -ForegroundColor Yellow}
   Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
   Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. compile.log is useful if compilation fails.'
-}catch{$_|Out-String|Write-Host;Write-Host 'Stopped safely. No process was killed and no model/runtime file was intentionally changed.' -ForegroundColor Yellow;exit 1}
+}catch{
+  $_|Out-String|Write-Host
+  if($reportDir){Write-Host ('Diagnostics folder: '+$reportDir)}
+  Write-Host 'Stopped safely. No process was killed and no model/runtime file was intentionally changed.' -ForegroundColor Yellow
+  exit 1
+}
