@@ -169,12 +169,14 @@ Path B не начинать, пока Path A не оценён и не пока
 
 Его ограничения обязательны к сохранению в отчёте: `valid=true` означает, что parser разобрал header/metadata/tensor descriptors, а не что payload цел, модель загрузится или provenance истинно. Metadata links — только заявленные значения. Инспектор не устанавливает Base/Instruct/adapter происхождение без внешних источников, не проверяет tokenizer parity с HF, не подтверждает совместимость с llama.cpp и ничего не говорит о доступе к hidden states.
 
-Для локального Qwen3-4B Q4 Ruadapt GGUF выполнить read-only паспорт; полный SHA считать только после подтверждения пользователем, так как это чтение всего файла с диска. Сопоставить результаты с опубликованным source/converted repository и pinned b12811 runtime package. При неразрешимом происхождении писать `unknown/unverified`, не угадывать.
+Первый доступный локальный GGUF использовать только как временный compatibility fixture, а не как выбранную конечную модель. **Первый реальный паспорт получен 10 декабря 2026** для `RUadapt Q4_K_M.gguf`: GGUF v3, заявленная архитектура `qwen3`, имя в metadata `RuadaptQwen3 4B Instruct`, 36 блоков, embedding length 2560, context 40960, vocab 146260, 32 attention heads / 8 KV heads, 398 тензоров; histogram `Q4_K: 216`, `F32: 145`, `Q6_K: 37`; tokenizer metadata `gpt2` / `qwen2`, chat template 4116 символов. Source/checkpoint/converted-repository и license metadata не указаны; SHA-256 не вычислялся. Неподтверждённое происхождение остаётся `unknown/unverified`.
+
+Это закрывает подзадачу запуска read-only инспектора и чтения metadata/tensor descriptors на одном реальном файле, но **не** весь Model Identity Lock: upstream checkpoint/revision, точная линия конвертации, hash и фактический runtime ещё не зафиксированы. Не делать из этого GGUF постоянную целевую модель; тот же общий протокол позднее применить к фактической модели, выбранной для конечной системы.
 
 Точный runtime build уже закреплён в production build script `AI_Girlfriend_Next/packaging/prepare_llama_runtime.py`: upstream tag `b12811`, release engine asset SHA-256 `60987baab09c8f7ed6858bc85cd068ab03e9b6b2e181e27ceb043273bdb0ccfb`, CUDA runtime asset SHA-256 `8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6`. Это hashes архивов, а не отдельного `llama-server.exe`; фактический runtime executable hash и `--version` должны быть считаны с установленной сборки. Скрипт извлекает `llama-server.exe`, DLL и license files; он не поставляет C API headers/import libraries. Поэтому нельзя считать, что в готовом runtime package уже есть готовый SDK для native binding.
 
 
-Это первая compatibility reference для проверки адаптера, а не окончательный выбор production-модели.
+Этот локальный профиль — только первый тестовый fixture для проверки инструментария и runtime-пути. Он не выбирает production-модель и не должен превращаться в скрытую зависимость общего adapter contract, Installed Model Discovery или test runner.
 
 ### Gate 2 — no-training runtime feasibility
 
@@ -239,4 +241,4 @@ Path B не начинать, пока Path A не оценён и не пока
 
 ## 9. Следующий конкретный шаг
 
-Сделать **Gate 1 + Gate 2 feasibility**: использовать существующий GGUF inspector для паспорта локального файла, сверить фактический runtime executable, затем подготовить отдельный no-training native probe против точного b12811 API для `llama_batch_ext_add_embd`. Не начинать обучение, не менять production app и не повторять старый HF residual experiment.
+Подзадача запуска GGUF inspector и чтения metadata/tensor descriptors на первом локальном compatibility fixture выполнена; полный Identity Lock остаётся открытым из-за неизвестного upstream provenance и отсутствующего SHA-256. Следующий шаг — сверить фактический установленный llama.cpp executable/version/build/args, не привязывая выбор конечной модели к этому файлу. После фиксации runtime перейти к отдельному no-training native probe для `llama_batch_ext_add_embd`. Не начинать обучение, не менять production app и не повторять старый HF residual experiment.
