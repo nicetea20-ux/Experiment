@@ -1,6 +1,6 @@
 # DYN-4B-2 — native no-training feasibility probe
 
-**Статус:** первая попытка запуска 10 декабря остановилась на preflight при чтении `llama-server.exe --version`; строка версии b12811 была выведена, но PowerShell прервал скрипт при обработке stderr до проверки exit code. Компиляция и загрузка GGUF не начинались. Это ошибка launcher, не результат native probe. Исправление внесено в `Experiment/main`: stdout/stderr native-команд разделены через `Start-Process`, а ранняя диагностика теперь сохраняется в `preflight.log` и `run-summary.txt`. Повторный запуск ещё не выполнен.  
+**Статус:** первая попытка 10 декабря остановилась на PowerShell NativeCommandError при чтении `llama-server.exe --version`; компиляция не начиналась. После исправления stdout/stderr и ранней диагностики вторая попытка прошла preflight и успешно собрала C++ host. На шаге `llama_supports_gpu_offload()` probe получил `false` и остановился до загрузки модели/logits. GGUF и runtime hashes до/после совпали. Это не доказывает отсутствие CUDA в runtime: аудит b12811 показывает, что `llama_backend_init()` вызывает `ggml_backend_load_all()`, который ищет backend DLL в каталоге EXE и текущем рабочем каталоге. Наш EXE лежит в LocalAppData build, а `ggml-cuda.dll` — в RuntimeDir; старый launcher не задавал рабочий каталог. Исправление: запуск native host с `-WorkingDirectory $RuntimeDir`, плюс явное обновление ExitCode после WaitForExit. Следующий запуск должен проверить backend discovery; он ещё не выполнен.  
 **Fixture:** локальный `RUadapt Q4_K_M.gguf`, metadata сообщают `qwen3`.  
 **Runtime:** установленный llama.cpp b12811 из Runtime Passport.  
 **Область:** только input-embedding path. Без обучения и production-интеграции.
@@ -28,6 +28,10 @@
 5. **Controls:** проверить нулевой и детерминированный ненулевой вектор с таким же RMS. Оба должны давать конечные logits; ненулевой должен измеримо изменить logits. Нулевой вектор не считается no-op.
 6. **Repeatability/state reset:** повторить replay и вычислить baseline заново после очистки sequence memory.
 7. **Integrity/resources:** сравнить SHA-256 GGUF, `llama.dll` и `llama-server.exe` до/после; измерить RAM/VRAM и сохранить строку фактического GPU offload, если llama.cpp её выведет.
+
+## Backend discovery в отдельном host
+
+Вторая попытка подтвердила preflight и компиляцию, но `llama_supports_gpu_offload()` вернул false до загрузки GGUF. В b12811 `llama_backend_init()` вызывает `ggml_backend_load_all()`, а поиск backend DLL использует каталог исполняемого файла и текущий рабочий каталог (если отдельный GGML_BACKEND_DIR не задан). Native EXE хранится в LocalAppData, тогда как `ggml-cuda.dll` находится в установленном RuntimeDir. Поэтому launcher теперь задаёт RuntimeDir как рабочий каталог native host через `Start-Process -WorkingDirectory`; это позволяет штатному loader обнаружить `ggml-cuda.dll`, не копируя DLL и не изменяя runtime. Это обоснованная причина предыдущего false, но результат исправления должен подтвердить следующий запуск.
 
 ## Диагностика launcher
 
