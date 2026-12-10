@@ -189,13 +189,27 @@ Path B не начинать, пока Path A не оценён и не пока
 
 1. Собрать минимальный экспериментальный native host/adapter для точного llama.cpp b12811 C API или иного доказанного пути.
 2. Проверить tokenizer/chat-template equivalence и baseline logits/output parity с обычным путём.
-3. Выполнить пробный input embedding injection; проверить нулевой/no-op parity, корректный non-zero path и повторяемость.
+3. Выполнить пробный input embedding injection; проверить no-op parity через повторную подачу точного captured layer-0 token embedding. Нулевой и ненулевой внешние векторы — отдельные perturbation controls; zero vector не является no-op.
 4. Проверить, что модельные веса не меняются.
 5. Проверить checkpoint/state handling, error/cancel path и отсутствие cross-sequence contamination.
 6. Измерить overhead RAM/VRAM/latency без тяжёлого обучения.
 7. Если требуется layer input capture, проверить только read-only capture и точную семантику tensor.
 
 **Stop condition:** если нельзя воспроизвести базовые logits или однозначно определить tensor contract, никаких тренировок и «попробуем на удачу» не проводить.
+
+### Подготовлен первый target-specific native probe
+
+10 декабря 2026 в `Experiment/main/native/dyn4b2_probe/` добавлен изолированный Windows/MSVC host для фактической пары `RUadapt Q4_K_M.gguf` + llama.cpp b12811 (commit `48235f9e588d734f088e08026bcf8787763e8ca2`). В комплект входят source, launcher/preflight, точные публичные headers b12811 и upstream MIT license.
+
+Проба ограничена Qwen3 и single-sequence BOS smoke:
+- читает вход Qwen3 transformer block 0 через `llama_get_embeddings_layer_inp(ctx, 0)` после read-only capture;
+- подаёт этот же вектор через `llama_batch_ext_add_embd` и сравнивает полный logits-вектор с token baseline — это корректный no-op replay;
+- дополнительно подаёт zero и deterministic non-zero vectors как perturbation controls, проверяет повторяемость и baseline после memory reset;
+- проверяет hashes GGUF, `llama.dll` и `llama-server.exe` до/после, запрашивает версию b12811, пишет RAM/VRAM telemetry и строку actual GPU offload, если она доступна.
+
+Launcher требует остановленного `llama-server.exe`, не менее 5 000 MB свободной VRAM и 4 096 MB свободной RAM, `nvidia-smi`, MSVC x64 и локальные runtime DLL. Он не убивает процессы, ничего не скачивает и не изменяет модель. Requested GPU layers = 99; если модель не помещается, загрузка должна завершиться ошибкой и тест нельзя обходить снижением preflight без отдельного пересмотра.
+
+**Текущий статус:** исходник и launcher подготовлены и просмотрены, но первая компиляция MSVC и локальный запуск ещё не выполнены. Probe пока не является PASS и не закрывает Gate 2. Он также не проверяет полный chat-template/tokenizer parity, независимые sequence states, checkpoint/cancel, causal benefit, произвольную запись в hidden layer или глубокий layer capture. См. [README](../native/dyn4b2_probe/README.md) и [protocol](DYN4B2_NATIVE_PROBE_PROTOCOL.md).
 
 ### Gate 3 — adapter contract and Core handshake
 
@@ -246,4 +260,5 @@ Path B не начинать, пока Path A не оценён и не пока
 
 ## 9. Следующий конкретный шаг
 
-Подзадача запуска GGUF inspector и чтения metadata/tensor descriptors на первом локальном compatibility fixture выполнена; полный Identity Lock остаётся открытым из-за неизвестного upstream provenance и отсутствующего SHA-256. Следующий шаг — сверить фактический установленный llama.cpp executable/version/build/args, не привязывая выбор конечной модели к этому файлу. После фиксации runtime перейти к отдельному no-training native probe для `llama_batch_ext_add_embd`. Не начинать обучение, не менять production app и не повторять старый HF residual experiment.
+GGUF inspector и metadata/tensor descriptor review первого локального compatibility fixture выполнены, но полный Identity Lock остаётся открытым: upstream provenance/license и SHA-256 самого GGUF неизвестны. Runtime Passport получен: `llama-server.exe` — b12811 / commit `00d5c142c`, executable SHA-256 `a8ea7129882e77a29d014cfbb746092276b47fe2bdf04b7ffe5e6a5562d565e7`; `RUadapt Q4_K_M.gguf` загружена, runtime сообщает backend `cuda`, обычный запрос успешно обработан. Это не подтверждает точное число GPU-offloaded layers или расход VRAM.
+Следующий шаг — пользовательский запуск подготовленного native probe по инструкции `native/dyn4b2_probe/README.md`. Сначала дождаться завершения локальной компиляции и сохранить `compile.log`; затем проверить `probe-report.txt`, `run-summary.txt` и `stderr.log`. Не начинать обучение, не менять production app/runtime и не повторять старый HF residual experiment.
