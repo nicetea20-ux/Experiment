@@ -20,19 +20,30 @@ function Get-ProcessGpuMemory([string]$Smi,[int]$TargetProcessId){
   if($LASTEXITCODE -ne 0 -or -not $raw){return $null}
   foreach($line in $raw){if($line -match '^\s*(\d+)\s*,\s*(\d+)\s*$' -and [int]$Matches[1] -eq $TargetProcessId){return [int]$Matches[2]}};return $null
 }
-$root=Split-Path -Parent $PSScriptRoot;$source=Join-Path $root 'src\probe.cpp';$include=Join-Path $root 'vendor\llama-b12811\include'
+$root=Split-Path -Parent $PSScriptRoot
+$source=Join-Path $root 'src\probe.cpp'
+$include=Join-Path $root 'vendor\llama-b12811\include'
+$ggmlInclude=Join-Path $root 'vendor\llama-b12811\ggml\include'
 $dll=Join-Path $RuntimeDir 'llama.dll';$server=Join-Path $RuntimeDir 'llama-server.exe'
-$reportRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\reports';$buildRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\build'
+$reportRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\reports'
+$buildRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\build'
 New-Item -ItemType Directory -Force -Path $reportRoot,$buildRoot|Out-Null
-$stamp=Get-Date -Format 'yyyyMMdd-HHmmss';$reportDir=Join-Path $reportRoot $stamp;New-Item -ItemType Directory -Force -Path $reportDir|Out-Null
-$probeExe=Join-Path $buildRoot 'dyn4b2-llama-b12811-probe.exe';$probeReport=Join-Path $reportDir 'probe-report.txt'
-$stdoutLog=Join-Path $reportDir 'stdout.log';$stderrLog=Join-Path $reportDir 'stderr.log';$summary=Join-Path $reportDir 'run-summary.txt'
+$stamp=Get-Date -Format 'yyyyMMdd-HHmmss';$reportDir=Join-Path $reportRoot $stamp
+New-Item -ItemType Directory -Force -Path $reportDir|Out-Null
+$probeExe=Join-Path $buildRoot 'dyn4b2-llama-b12811-probe.exe'
+$probeReport=Join-Path $reportDir 'probe-report.txt'
+$stdoutLog=Join-Path $reportDir 'stdout.log';$stderrLog=Join-Path $reportDir 'stderr.log'
+$compileLog=Join-Path $reportDir 'compile.log';$summary=Join-Path $reportDir 'run-summary.txt'
 try{
   if(-not(Test-Path -LiteralPath $ModelPath -PathType Leaf)){Stop-Safely "Model not found: $ModelPath"}
   if(-not(Test-Path -LiteralPath $RuntimeDir -PathType Container)){Stop-Safely "Runtime folder not found: $RuntimeDir"}
-  foreach($p in @($source,(Join-Path $include 'llama.h'),$dll,$server,(Join-Path $RuntimeDir 'ggml-cuda.dll'))){if(-not(Test-Path -LiteralPath $p -PathType Leaf)){Stop-Safely "Required file not found: $p"}}
+  foreach($p in @($source,(Join-Path $include 'llama.h'),(Join-Path $ggmlInclude 'ggml.h'),(Join-Path $ggmlInclude 'ggml-alloc.h'),$dll,$server,(Join-Path $RuntimeDir 'ggml-cuda.dll'))){
+    if(-not(Test-Path -LiteralPath $p -PathType Leaf)){Stop-Safely "Required file not found: $p"}
+  }
   $cudaDlls=@(Get-ChildItem -LiteralPath $RuntimeDir -Filter '*.dll'|Where-Object{$_.Name -match '^(cudart64_|cublas64_|cublasLt64_)'})
-  foreach($prefix in @('cudart64_','cublas64_','cublasLt64_')){if(-not($cudaDlls|Where-Object{$_.Name.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)})){Stop-Safely "CUDA runtime DLL family missing: $prefix"}}
+  foreach($prefix in @('cudart64_','cublas64_','cublasLt64_')){
+    if(-not($cudaDlls|Where-Object{$_.Name.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)})){Stop-Safely "CUDA runtime DLL family missing: $prefix"}
+  }
   $versionText=(& $server --version 2>&1|Out-String).Trim();$versionExit=$LASTEXITCODE
   if($versionExit -ne 0 -or $versionText -notmatch 'build 12811' -or $versionText -notmatch '00d5c142c'){Stop-Safely "Expected b12811/00d5c142c server; got: $versionText"}
   $running=Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue
@@ -49,18 +60,23 @@ try{
   if(-not(Test-Path -LiteralPath $vswhere -PathType Leaf)){Stop-Safely 'Visual Studio Installer vswhere.exe not found.'}
   $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
   if($LASTEXITCODE -ne 0 -or -not $vs){Stop-Safely 'MSVC x64 C++ toolchain not found.'}
-  $vsDevCmd=Join-Path $vs 'Common7\Tools\VsDevCmd.bat';if(-not(Test-Path -LiteralPath $vsDevCmd -PathType Leaf)){Stop-Safely 'VsDevCmd.bat not found.'}
+  $vsDevCmd=Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+  if(-not(Test-Path -LiteralPath $vsDevCmd -PathType Leaf)){Stop-Safely 'VsDevCmd.bat not found.'}
   $compileCmd=Join-Path $buildRoot 'compile-probe.cmd'
   @"
 @echo off
 call "$vsDevCmd" -no_logo -arch=x64
 if errorlevel 1 exit /b %errorlevel%
-cl.exe /nologo /std:c++17 /EHsc /O2 /MD /I"$include" "$source" /Fe:"$probeExe"
+cd /d "$buildRoot"
+if errorlevel 1 exit /b %errorlevel%
+cl.exe /nologo /std:c++17 /EHsc /O2 /MD /I"$include" /I"$ggmlInclude" "$source" /Fe:"$probeExe"
 exit /b %errorlevel%
 "@|Set-Content -LiteralPath $compileCmd -Encoding ASCII
   Write-Host 'Compiling isolated b12811 native probe with MSVC x64...'
-  & $env:ComSpec /d /s /c ('"'+$compileCmd+'"');$compileExit=$LASTEXITCODE
-  if($compileExit -ne 0 -or -not(Test-Path -LiteralPath $probeExe -PathType Leaf)){Stop-Safely "Probe compilation failed (exit $compileExit). No model/runtime files changed."}
+  & $env:ComSpec /d /c ('call "'+$compileCmd+'"') *> $compileLog
+  $compileExit=$LASTEXITCODE
+  Get-Content -LiteralPath $compileLog | ForEach-Object { Write-Host $_ }
+  if($compileExit -ne 0 -or -not(Test-Path -LiteralPath $probeExe -PathType Leaf)){Stop-Safely "Probe compilation failed (exit $compileExit). See compile.log. No model/runtime files changed."}
   Write-Host "Starting bounded CUDA probe. Free VRAM before load: $($gpuBefore.FreeMB) MB."
   $argLine='--runtime-dir "'+$RuntimeDir+'" --model "'+$ModelPath+'" --report "'+$probeReport+'"'
   $proc=Start-Process -FilePath $probeExe -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
@@ -88,10 +104,11 @@ exit /b %errorlevel%
     "free_vram_after_mb=$(if($gpuAfter){$gpuAfter.FreeMB}else{'unknown'})",
     "peak_probe_process_vram_mb=$(if($gpuSamples -gt 0){$peakProcessGpuMB}else{'unknown'})","probe_gpu_memory_samples=$gpuSamples",
     "peak_probe_working_set_mb=$peakWorkingMB","peak_probe_private_bytes_mb=$peakPrivateMB","free_ram_before_mb=$freeRamMB",
-    "requested_gpu_layers=99","actual_gpu_offload_log=$offloadLine","probe_report=$probeReport","stdout_log=$stdoutLog","stderr_log=$stderrLog"
+    "requested_gpu_layers=99","actual_gpu_offload_log=$offloadLine","compile_log=$compileLog",
+    "probe_report=$probeReport","stdout_log=$stdoutLog","stderr_log=$stderrLog"
   )|Set-Content -LiteralPath $summary -Encoding UTF8
   if($modelHash0 -ne $modelHash1 -or $dllHash0 -ne $dllHash1 -or $serverHash0 -ne $serverHash1){Stop-Safely 'A model/runtime file hash changed. Treat run as invalid; preserve reports.'}
   if($proc.ExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $($proc.ExitCode). Inspect report; do not retry blindly." -ForegroundColor Yellow}
   Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
-  Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. No screenshot is needed.'
+  Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. compile.log is useful if compilation fails.'
 }catch{$_|Out-String|Write-Host;Write-Host 'Stopped safely. No process was killed and no model/runtime file was intentionally changed.' -ForegroundColor Yellow;exit 1}
