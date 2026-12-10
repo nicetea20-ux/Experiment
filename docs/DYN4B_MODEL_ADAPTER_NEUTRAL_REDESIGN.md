@@ -175,53 +175,11 @@ Path B не начинать, пока Path A не оценён и не пока
 
 Точный runtime build уже закреплён в production build script `AI_Girlfriend_Next/packaging/prepare_llama_runtime.py`: upstream tag `b12811`, release engine asset SHA-256 `60987baab09c8f7ed6858bc85cd068ab03e9b6b2e181e27ceb043273bdb0ccfb`, CUDA runtime asset SHA-256 `8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6`. Это hashes архивов, а не отдельного `llama-server.exe`; фактический runtime executable hash и `--version` должны быть считаны с установленной сборки. Скрипт извлекает `llama-server.exe`, DLL и license files; он не поставляет C API headers/import libraries. Поэтому нельзя считать, что в готовом runtime package уже есть готовый SDK для native binding.
 
-**Практический способ обнаружения на Windows:** packaged AI Girlfriend Next по умолчанию хранит runtime в `<каталог desktop EXE>\\Engine\\runtime\\llama-server.exe`; если задан `AI_GIRLFRIEND_HOME`, корнем становится каталог из этой переменной. Точный активный путь нужно брать у реально запущенного процесса `llama-server.exe`, когда AI Girlfriend Next уже загрузила модель. Для runtime passport собрать executable path, SHA-256 отдельного `llama-server.exe`, вывод `--version` и фактическую command line. Важно: `llama_server.py` передаёт временный секрет через аргумент `--api-key`; raw command line нельзя копировать в отчёт. Любой сбор/вывод аргументов обязан маскировать значение после `--api-key` до передачи пользователю или сохранения.
+**Практический способ обнаружения на Windows:** runtime-паспорт теперь формируется внутри AI Girlfriend Next, поскольку именно это приложение создаёт и контролирует процесс `llama-server.exe`. Когда модель запущена, открой правую панель **«Журнал»** и нажми **«Копировать паспорт»** в секции «Паспорт Runtime». По явному нажатию Engine получает полный путь и SHA-256 исполняемого файла, запускает отдельный короткий вызов `llama-server.exe --version`, показывает PID, фактически удерживаемую модель, backend, порт и сохранённую безопасную копию параметров старта. UI копирует сформированный текст в буфер обмена, с fallback для WebView.
 
-Безопасная команда для Windows PowerShell (запускать, когда модель уже загружена в AI Girlfriend Next):
+Значение временного секрета после `--api-key` заменяется на `<REDACTED>` ещё в Engine до передачи данных в API/UI. Сам секрет, сырая командная строка и ключ не попадают в отчёт или журнал. Вычисление SHA-256 и запрос версии не выполняются фоновым опросом — только по нажатию пользователя. PowerShell и ручное обращение к системному списку процессов не требуются.
 
-```powershell
-$report = @()
-$p = Get-CimInstance Win32_Process -Filter "Name = 'llama-server.exe'" |
-    Select-Object -First 1
-
-if (-not $p) {
-    $report += "llama-server.exe: NOT RUNNING"
-} elseif (-not $p.ExecutablePath -or -not (Test-Path -LiteralPath $p.ExecutablePath)) {
-    $report += "Executable path: unavailable"
-    $report += "Command line: unavailable (process details not readable)"
-} else {
-    $exe = $p.ExecutablePath
-    $report += "Executable: $exe"
-
-    try {
-        $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-        $report += "SHA-256: $hash"
-    } catch {
-        $report += "SHA-256: ERROR - $($_.Exception.Message)"
-    }
-
-    try {
-        $version = (& $exe --version 2>&1 | Out-String).Trim()
-        $report += "Version: $version"
-    } catch {
-        $report += "Version: ERROR - $($_.Exception.Message)"
-    }
-
-    $safeArgs = [regex]::Replace(
-        [string]$p.CommandLine,
-        '(?i)(--api-key\s+)(?:"[^"]*"|\S+)',
-        '$1<REDACTED>'
-    )
-    $report += "Command line: $safeArgs"
-}
-
-$reportText = $report -join [Environment]::NewLine
-$reportText
-Set-Clipboard -Value $reportText
-```
-
-Команда копирует результат в clipboard и выводит его в консоль. Передавай только этот отредактированный отчёт; не копируй сырую командную строку процесса.
-
+Это fingerprint реально управляемого runtime процесса, а не доказательство upstream checkpoint, целостности весов, tokenizer parity или model/Core compatibility. Фактический отчёт с пользовательской установки будет получен после установки rolling pre-release и запуска модели.
 
 Этот локальный профиль — только первый тестовый fixture для проверки инструментария и runtime-пути. Он не выбирает production-модель и не должен превращаться в скрытую зависимость общего adapter contract, Installed Model Discovery или test runner.
 
