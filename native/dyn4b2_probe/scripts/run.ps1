@@ -138,12 +138,13 @@ exit /b %errorlevel%
   Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
   Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. compile.log is useful if compilation fails.'
 }catch{
-  $errorText=$_|Out-String
+  $caughtError=$_
+  $errorText=$caughtError|Out-String
   $errorText|Write-Host
   if($preflightLog){
     try{
       Add-Content -LiteralPath $preflightLog -Value ("[$((Get-Date).ToString('o'))] ERROR: "+$errorText) -Encoding UTF8
-      Add-Content -LiteralPath $summary -Value @("status=stopped","error=$($_.Exception.Message)") -Encoding UTF8
+      Add-Content -LiteralPath $summary -Value @("status=stopped","error=$($caughtError.Exception.Message)") -Encoding UTF8
     }catch{}
   }
   if($reportDir){Write-Host ('Diagnostics folder: '+$reportDir)}
