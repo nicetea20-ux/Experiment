@@ -177,6 +177,51 @@ Path B не начинать, пока Path A не оценён и не пока
 
 **Практический способ обнаружения на Windows:** packaged AI Girlfriend Next по умолчанию хранит runtime в `<каталог desktop EXE>\\Engine\\runtime\\llama-server.exe`; если задан `AI_GIRLFRIEND_HOME`, корнем становится каталог из этой переменной. Точный активный путь нужно брать у реально запущенного процесса `llama-server.exe`, когда AI Girlfriend Next уже загрузила модель. Для runtime passport собрать executable path, SHA-256 отдельного `llama-server.exe`, вывод `--version` и фактическую command line. Важно: `llama_server.py` передаёт временный секрет через аргумент `--api-key`; raw command line нельзя копировать в отчёт. Любой сбор/вывод аргументов обязан маскировать значение после `--api-key` до передачи пользователю или сохранения.
 
+Безопасная команда для Windows PowerShell (запускать, когда модель уже загружена в AI Girlfriend Next):
+
+```powershell
+$report = @()
+$p = Get-CimInstance Win32_Process -Filter "Name = 'llama-server.exe'" |
+    Select-Object -First 1
+
+if (-not $p) {
+    $report += "llama-server.exe: NOT RUNNING"
+} elseif (-not $p.ExecutablePath -or -not (Test-Path -LiteralPath $p.ExecutablePath)) {
+    $report += "Executable path: unavailable"
+    $report += "Command line: unavailable (process details not readable)"
+} else {
+    $exe = $p.ExecutablePath
+    $report += "Executable: $exe"
+
+    try {
+        $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+        $report += "SHA-256: $hash"
+    } catch {
+        $report += "SHA-256: ERROR - $($_.Exception.Message)"
+    }
+
+    try {
+        $version = (& $exe --version 2>&1 | Out-String).Trim()
+        $report += "Version: $version"
+    } catch {
+        $report += "Version: ERROR - $($_.Exception.Message)"
+    }
+
+    $safeArgs = [regex]::Replace(
+        [string]$p.CommandLine,
+        '(?i)(--api-key\s+)(?:"[^"]*"|\S+)',
+        '$1<REDACTED>'
+    )
+    $report += "Command line: $safeArgs"
+}
+
+$reportText = $report -join [Environment]::NewLine
+$reportText
+Set-Clipboard -Value $reportText
+```
+
+Команда копирует результат в clipboard и выводит его в консоль. Передавай только этот отредактированный отчёт; не копируй сырую командную строку процесса.
+
 
 Этот локальный профиль — только первый тестовый fixture для проверки инструментария и runtime-пути. Он не выбирает production-модель и не должен превращаться в скрытую зависимость общего adapter contract, Installed Model Discovery или test runner.
 
