@@ -88,6 +88,7 @@ class ExperimentWorkbench(tk.Tk):
         self.log_lines: list[str] = []
         self.last_inspection: ModelInspection | None = None
         self.last_gguf_inspection: GGUFInspection | None = None
+        self.last_gguf_report_text: str | None = None
         self.page = "overview"
         self._setup_style()
         self._build_shell()
@@ -414,6 +415,11 @@ class ExperimentWorkbench(tk.Tk):
         self._button(
             gguf_row, "SHA-256 (читает весь файл)", self.calculate_gguf_sha256
         ).pack(side="left", padx=8)
+        gguf_copy_row = tk.Frame(card, bg=PANEL)
+        gguf_copy_row.pack(fill="x", padx=18, pady=(0, 8))
+        self._button(
+            gguf_copy_row, "Копировать отчёт", self.copy_gguf_report, compact=True
+        ).pack(side="left")
 
         self.model_details = tk.Text(
             self.body, height=18, bg=PANEL, fg=TEXT, insertbackground=TEXT,
@@ -422,12 +428,16 @@ class ExperimentWorkbench(tk.Tk):
         self.model_details.pack(fill="both", expand=True, pady=(14, 0))
         self.model_details.insert(
             "1.0",
-            "Выбери каталог HF или отдельный GGUF-файл и нажми соответствующую кнопку.\n\n"
-            "Быстрый просмотр читает заголовок, метаданные и описания тензоров, "
-            "но не читает сами веса и не запускает inference. Полный SHA-256 можно "
-            "посчитать отдельно по кнопке с подтверждением.\n\n"
-            "Важно: паспорт GGUF не доказывает происхождение checkpoint или качество модели "
-            "и пока не делает GGUF доступным для MOT-EXP1 в Workbench.",
+            self.last_gguf_report_text
+            if self.last_gguf_report_text is not None
+            else (
+                "Выбери каталог HF или отдельный GGUF-файл и нажми соответствующую кнопку.\n\n"
+                "Быстрый просмотр читает заголовок, метаданные и описания тензоров, "
+                "но не читает сами веса и не запускает inference. Полный SHA-256 можно "
+                "посчитать отдельно по кнопке с подтверждением.\n\n"
+                "Важно: паспорт GGUF не доказывает происхождение checkpoint или качество модели "
+                "и пока не делает GGUF доступным для MOT-EXP1 в Workbench."
+            ),
         )
         self.model_details.configure(state="disabled")
 
@@ -1124,6 +1134,7 @@ class ExperimentWorkbench(tk.Tk):
             self.settings["gguf_path"] = selected
             self.settings_store.save(self.settings)
             self.last_gguf_inspection = None
+            self.last_gguf_report_text = None
             self.status_var.set("GGUF-файл выбран. Прочитай его метаданные.")
             self.events.write("gguf_file_selected", {"path": selected})
 
@@ -1180,6 +1191,27 @@ class ExperimentWorkbench(tk.Tk):
             self.status_var.set("SHA-256 рассчитан. Хэш отображён в паспорте GGUF.")
         elif not inspection.valid:
             self.status_var.set("Не удалось рассчитать SHA-256 GGUF.")
+
+    def copy_gguf_report(self) -> None:
+        report_text = self.last_gguf_report_text
+        if not report_text:
+            messagebox.showinfo(
+                "Нет отчёта GGUF",
+                "Сначала прочитай метаданные выбранного GGUF-файла.",
+            )
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(report_text)
+            # Flush Tk's clipboard ownership before returning from the button callback.
+            self.update()
+        except tk.TclError as exc:
+            messagebox.showwarning(
+                "Не удалось скопировать отчёт",
+                f"Не удалось поместить отчёт в буфер обмена: {exc}",
+            )
+            return
+        self.status_var.set("Отчёт GGUF скопирован в буфер обмена.")
 
     def _display_gguf_inspection(self, inspection: GGUFInspection) -> None:
         self.last_gguf_inspection = inspection
@@ -1248,6 +1280,7 @@ class ExperimentWorkbench(tk.Tk):
         report.extend(f"ОШИБКА: {item}" for item in inspection.errors)
         report.extend(f"ПРЕДУПРЕЖДЕНИЕ: {item}" for item in inspection.warnings)
         report_text = "\n".join(report)
+        self.last_gguf_report_text = report_text
 
         if self.page == "model" and hasattr(self, "model_details"):
             self.model_details.configure(state="normal")
