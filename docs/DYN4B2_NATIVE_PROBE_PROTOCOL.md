@@ -1,9 +1,47 @@
 # DYN-4B-2 — native no-training feasibility probe
 
-**Статус:** первая попытка 10 декабря остановилась на PowerShell NativeCommandError при чтении `llama-server.exe --version`; компиляция не начиналась. После исправления stdout/stderr и ранней диагностики вторая попытка прошла preflight и успешно собрала C++ host. На шаге `llama_supports_gpu_offload()` probe получил `false` и остановился до загрузки модели/logits. GGUF и runtime hashes до/после совпали. Это не доказывает отсутствие CUDA в runtime: аудит b12811 показывает, что `llama_backend_init()` вызывает `ggml_backend_load_all()`, который ищет backend DLL в каталоге EXE и текущем рабочем каталоге. Наш EXE лежит в LocalAppData build, а `ggml-cuda.dll` — в RuntimeDir; старый launcher не задавал рабочий каталог. Исправление: запуск native host с `-WorkingDirectory $RuntimeDir`, плюс явное обновление ExitCode после WaitForExit. Следующий запуск должен проверить backend discovery; он ещё не выполнен.  
+**Статус:** 10 декабря после исправления PowerShell capture и запуска native host с `-WorkingDirectory $RuntimeDir` локальная компиляция и запуск прошли. Ограниченный BOS/single-sequence probe завершился `overall_gate=PASS`. Это подтверждает input-embedding replay только для одного токена; полный DYN-4B Gate 2 остаётся OPEN. Причины расхождения `n_ctx=64`/`actual=256` и пустого `process_exit_code` ещё расследуются.  
 **Fixture:** локальный `RUadapt Q4_K_M.gguf`, metadata сообщают `qwen3`.  
 **Runtime:** установленный llama.cpp b12811 из Runtime Passport.  
 **Область:** только input-embedding path. Без обучения и production-интеграции.
+
+## Результат первого локального запуска — 10 декабря 2026
+
+Пара: `RUadapt Q4_K_M.gguf` + llama.cpp b12811 / commit `00d5c142c`. CUDA backend обнаружен; GPU offload — `37/37`.
+
+| Проверка | Результат |
+|---|---|
+| Обычный BOS token path vs replay captured layer-0 embedding | PASS; все logits совпали точно |
+| Максимальная / средняя абсолютная разница | `0` / `0` |
+| RMSE / cosine similarity | `0` / `1.0` |
+| Repeatability / reset | PASS |
+| Конечность control outputs | PASS |
+| Ненулевой perturbation меняет logits | PASS |
+| SHA-256 GGUF, `llama.dll`, `llama-server.exe` до/после | совпали |
+| Обучение / запись файлов модели | не выполнялись |
+
+SHA-256:
+- GGUF: `e98b746c020b867bbd1786f53e496aa17a453548683f120f14c56451373de5db`
+- `llama.dll`: `5ae087976895aa804664af4f617d0b1dd3a3fe1d826f0fa244d1af4220384cda`
+- `llama-server.exe`: `a8ea7129882e77a29d014cfbb746092276b47fe2bdf04b7ffe5e6a5562d565e7`
+
+| Ресурс / время | Измерение |
+|---|---:|
+| Свободная VRAM до / после | 6971 / 7021 MB |
+| Свободная RAM до старта | 9824 MB |
+| Занятость всего GPU до / пик | 987 / 3437 MB |
+| CUDA model buffer | 2364.54 MiB |
+| CPU-mapped model buffer | 292.92 MiB |
+| Peak Working Set / Private Bytes | 2756 / 2972 MB |
+| Загрузка модели / создание контекста | 1641 / 140 ms |
+| Baseline forward | около 203 ms |
+
+**Ограничения телеметрии и отчёта:** per-process VRAM sample отсутствует (`probe_gpu_memory_samples=0`), поэтому общий GPU peak не является измерением потребления одного probe. В отчёте запрошен `n_ctx=64`, но фактический `llama_n_ctx(c)` равен `256`; причина неизвестна. `process_exit_code` в `run-summary.txt` пуст, несмотря на `overall_gate=PASS` в native report. `stderr.log` содержит подробный обычный вывод llama.cpp (около 380 KB); сам факт наличия stderr не означает ошибку. Provenance/source и license GGUF остаются `unknown`.
+
+Пакет результата: `20261210-191125.rar` (локальный архив отчёта и логов; не включать бинарный архив в Git).
+
+**Интерпретация:** это узкий single-token BOS/input-embedding smoke PASS, а не закрытие полного Gate 2. Не проверены tokenizer/chat-template parity, последовательность из нескольких токенов и позиции, изоляция нескольких sequence, save/restore, error/cancel и полноценная per-process/длительная ресурсная телеметрия.
+
 
 ## Вопрос и решение
 
@@ -51,9 +89,9 @@
 
 ## Интерпретация
 
-PASS подтверждает только следующее: **данная пара Qwen3 GGUF/runtime принимает внешний input embedding и сохраняет baseline, когда ей передан точный исходный вход layer 0.**
+Локальный `overall_gate=PASS` подтверждает только следующее: **данная пара Qwen3 GGUF/runtime принимает внешний input embedding и сохраняет BOS baseline, когда ей передан точный captured вход layer 0.**
 
-Это не доказывает полезную семантику памяти, возможность произвольной записи в скрытые слои или причинную пользу Temporal Memory Core. Изучение более глубоких layer inputs — отдельный необязательный этап.
+Это не доказывает полезную семантику памяти, возможность произвольной записи в скрытые слои, причинную пользу Temporal Memory Core или готовность adapter. Полный Gate 2 остаётся открытым. Следующие no-training проверки: multi-token replay с позициями/порядком, изоляция нескольких sequence, save/restore, error/cancel, tokenizer/chat-template parity с обычным server path и per-process resource telemetry. Сначала разобраться с `n_ctx=64` → actual `256` и пустым `process_exit_code`; не повторять тот же BOS smoke без изменения кода/гипотезы.
 
 ## Версии и происхождение
 
