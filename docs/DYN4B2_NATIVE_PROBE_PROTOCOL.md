@@ -1,6 +1,6 @@
 # DYN-4B-2 — native no-training feasibility probe
 
-**Статус:** пакет подготовлен; первая компиляция MSVC и локальный запуск ещё не выполнены.  
+**Статус:** первая попытка запуска 10 декабря остановилась на preflight при чтении `llama-server.exe --version`; строка версии b12811 была выведена, но PowerShell прервал скрипт при обработке stderr до проверки exit code. Компиляция и загрузка GGUF не начинались. Это ошибка launcher, не результат native probe. Исправление внесено в `Experiment/main`: stdout/stderr native-команд разделены через `Start-Process`, а ранняя диагностика теперь сохраняется в `preflight.log` и `run-summary.txt`. Повторный запуск ещё не выполнен.  
 **Fixture:** локальный `RUadapt Q4_K_M.gguf`, metadata сообщают `qwen3`.  
 **Runtime:** установленный llama.cpp b12811 из Runtime Passport.  
 **Область:** только input-embedding path. Без обучения и production-интеграции.
@@ -28,6 +28,13 @@
 5. **Controls:** проверить нулевой и детерминированный ненулевой вектор с таким же RMS. Оба должны давать конечные logits; ненулевой должен измеримо изменить logits. Нулевой вектор не считается no-op.
 6. **Repeatability/state reset:** повторить replay и вычислить baseline заново после очистки sequence memory.
 7. **Integrity/resources:** сравнить SHA-256 GGUF, `llama.dll` и `llama-server.exe` до/после; измерить RAM/VRAM и сохранить строку фактического GPU offload, если llama.cpp её выведет.
+
+## Диагностика launcher
+
+- Вывод `llama-server.exe --version` сохраняется в `version.stdout.txt` и `version.stderr.txt`; текст из stderr не должен трактоваться как ошибка сам по себе.
+- Вывод MSVC сохраняется в `compile.stdout.txt`, `compile.stderr.txt` и объединённом для чтения `compile.log`.
+- `preflight.log` и начальный `run-summary.txt` создаются до проверок, поэтому ранняя остановка не должна оставлять пустую папку.
+- Первая ошибка была обнаружена до компиляции; она не даёт оснований повторять сам эксперимент или менять модель/runtime.
 
 ## Ограничения безопасности
 
