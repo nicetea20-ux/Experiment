@@ -1,0 +1,97 @@
+[CmdletBinding()]
+param(
+  [string]$ModelPath=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Models\RUadapt Q4_K_M.gguf'),
+  [string]$RuntimeDir=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Engine\runtime')
+)
+$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+function Stop-Safely([string]$Message){Write-Host ([Environment]::NewLine+"STOP: $Message") -ForegroundColor Red;throw $Message}
+function Find-NvidiaSmi{
+  $cmd=Get-Command 'nvidia-smi.exe' -ErrorAction SilentlyContinue;if($cmd){return $cmd.Source}
+  $candidates=@((Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'),(Join-Path $env:windir 'System32\nvidia-smi.exe'),(Join-Path ${env:ProgramFiles(x86)} 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'))
+  foreach($p in $candidates){if(Test-Path -LiteralPath $p -PathType Leaf){return $p}};return $null
+}
+function Get-GpuSnapshot([string]$Smi){
+  $raw=& $Smi --query-gpu=memory.used,memory.free --format=csv,noheader,nounits 2>$null
+  if($LASTEXITCODE -ne 0 -or -not $raw){return $null};$line=($raw|Select-Object -First 1).Trim()
+  if($line -match '^\s*(\d+)\s*,\s*(\d+)\s*$'){return [pscustomobject]@{UsedMB=[int]$Matches[1];FreeMB=[int]$Matches[2]}};return $null
+}
+function Get-ProcessGpuMemory([string]$Smi,[int]$TargetProcessId){
+  $raw=& $Smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits 2>$null
+  if($LASTEXITCODE -ne 0 -or -not $raw){return $null}
+  foreach($line in $raw){if($line -match '^\s*(\d+)\s*,\s*(\d+)\s*$' -and [int]$Matches[1] -eq $TargetProcessId){return [int]$Matches[2]}};return $null
+}
+$root=Split-Path -Parent $PSScriptRoot;$source=Join-Path $root 'src\probe.cpp';$include=Join-Path $root 'vendor\llama-b12811\include'
+$dll=Join-Path $RuntimeDir 'llama.dll';$server=Join-Path $RuntimeDir 'llama-server.exe'
+$reportRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\reports';$buildRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\build'
+New-Item -ItemType Directory -Force -Path $reportRoot,$buildRoot|Out-Null
+$stamp=Get-Date -Format 'yyyyMMdd-HHmmss';$reportDir=Join-Path $reportRoot $stamp;New-Item -ItemType Directory -Force -Path $reportDir|Out-Null
+$probeExe=Join-Path $buildRoot 'dyn4b2-llama-b12811-probe.exe';$probeReport=Join-Path $reportDir 'probe-report.txt'
+$stdoutLog=Join-Path $reportDir 'stdout.log';$stderrLog=Join-Path $reportDir 'stderr.log';$summary=Join-Path $reportDir 'run-summary.txt'
+try{
+  if(-not(Test-Path -LiteralPath $ModelPath -PathType Leaf)){Stop-Safely "Model not found: $ModelPath"}
+  if(-not(Test-Path -LiteralPath $RuntimeDir -PathType Container)){Stop-Safely "Runtime folder not found: $RuntimeDir"}
+  foreach($p in @($source,(Join-Path $include 'llama.h'),$dll,$server,(Join-Path $RuntimeDir 'ggml-cuda.dll'))){if(-not(Test-Path -LiteralPath $p -PathType Leaf)){Stop-Safely "Required file not found: $p"}}
+  $cudaDlls=@(Get-ChildItem -LiteralPath $RuntimeDir -Filter '*.dll'|Where-Object{$_.Name -match '^(cudart64_|cublas64_|cublasLt64_)'})
+  foreach($prefix in @('cudart64_','cublas64_','cublasLt64_')){if(-not($cudaDlls|Where-Object{$_.Name.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)})){Stop-Safely "CUDA runtime DLL family missing: $prefix"}}
+  $versionText=(& $server --version 2>&1|Out-String).Trim();$versionExit=$LASTEXITCODE
+  if($versionExit -ne 0 -or $versionText -notmatch 'build 12811' -or $versionText -notmatch '00d5c142c'){Stop-Safely "Expected b12811/00d5c142c server; got: $versionText"}
+  $running=Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue
+  if($running){Stop-Safely 'llama-server.exe is still running. Unload the model or close AI Girlfriend Next first. No process will be killed.'}
+  $smi=Find-NvidiaSmi;if(-not $smi){Stop-Safely 'nvidia-smi.exe not found; GPU availability cannot be measured safely.'}
+  $gpuBefore=Get-GpuSnapshot $smi;if(-not $gpuBefore){Stop-Safely 'Could not query free VRAM.'}
+  if($gpuBefore.FreeMB -lt 5000){Stop-Safely "Only $($gpuBefore.FreeMB) MB VRAM is free; need at least 5000 MB."}
+  $os=Get-CimInstance Win32_OperatingSystem;$freeRamMB=[math]::Floor($os.FreePhysicalMemory/1024)
+  if($freeRamMB -lt 4096){Stop-Safely "Only $freeRamMB MB RAM is free; need at least 4096 MB."}
+  $modelHash0=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $dllHash0=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+  $serverHash0=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
+  $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if(-not(Test-Path -LiteralPath $vswhere -PathType Leaf)){Stop-Safely 'Visual Studio Installer vswhere.exe not found.'}
+  $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  if($LASTEXITCODE -ne 0 -or -not $vs){Stop-Safely 'MSVC x64 C++ toolchain not found.'}
+  $vsDevCmd=Join-Path $vs 'Common7\Tools\VsDevCmd.bat';if(-not(Test-Path -LiteralPath $vsDevCmd -PathType Leaf)){Stop-Safely 'VsDevCmd.bat not found.'}
+  $compileCmd=Join-Path $buildRoot 'compile-probe.cmd'
+  @"
+@echo off
+call "$vsDevCmd" -no_logo -arch=x64
+if errorlevel 1 exit /b %errorlevel%
+cl.exe /nologo /std:c++17 /EHsc /O2 /MD /I"$include" "$source" /Fe:"$probeExe"
+exit /b %errorlevel%
+"@|Set-Content -LiteralPath $compileCmd -Encoding ASCII
+  Write-Host 'Compiling isolated b12811 native probe with MSVC x64...'
+  & $env:ComSpec /d /s /c ('"'+$compileCmd+'"');$compileExit=$LASTEXITCODE
+  if($compileExit -ne 0 -or -not(Test-Path -LiteralPath $probeExe -PathType Leaf)){Stop-Safely "Probe compilation failed (exit $compileExit). No model/runtime files changed."}
+  Write-Host "Starting bounded CUDA probe. Free VRAM before load: $($gpuBefore.FreeMB) MB."
+  $argLine='--runtime-dir "'+$RuntimeDir+'" --model "'+$ModelPath+'" --report "'+$probeReport+'"'
+  $proc=Start-Process -FilePath $probeExe -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+  $peakWorkingMB=0;$peakPrivateMB=0;$peakProcessGpuMB=0;$gpuSamples=0;$peakTotalGpuUsedMB=$gpuBefore.UsedMB
+  while(-not $proc.HasExited){
+    $proc.Refresh();$p=Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
+    if($p){$peakWorkingMB=[math]::Max($peakWorkingMB,[math]::Ceiling($p.WorkingSet64/1MB));$peakPrivateMB=[math]::Max($peakPrivateMB,[math]::Ceiling($p.PrivateMemorySize64/1MB))}
+    $now=Get-GpuSnapshot $smi;if($now){$peakTotalGpuUsedMB=[math]::Max($peakTotalGpuUsedMB,$now.UsedMB)}
+    $pg=Get-ProcessGpuMemory $smi $proc.Id;if($null -ne $pg){$gpuSamples++;$peakProcessGpuMB=[math]::Max($peakProcessGpuMB,$pg)}
+    Start-Sleep -Milliseconds 750
+  }
+  $proc.Refresh();$proc.WaitForExit()
+  $modelHash1=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $dllHash1=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+  $serverHash1=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
+  $gpuAfter=Get-GpuSnapshot $smi;$offloadLine=''
+  if(Test-Path -LiteralPath $stderrLog){$hit=Select-String -LiteralPath $stderrLog -Pattern 'offloaded\s+\d+/\d+\s+layers to GPU'|Select-Object -First 1;if($hit){$offloadLine=$hit.Line.Trim()}}
+  @(
+    'DYN4B2_NATIVE_PROBE_RUN',"timestamp=$((Get-Date).ToString('o'))","model_path=$ModelPath",
+    "model_sha256_before=$modelHash0","model_sha256_after=$modelHash1","model_file_unchanged=$($modelHash0 -eq $modelHash1)",
+    "llama_dll_sha256_before=$dllHash0","llama_dll_sha256_after=$dllHash1","llama_dll_unchanged=$($dllHash0 -eq $dllHash1)",
+    "llama_server_sha256_before=$serverHash0","llama_server_sha256_after=$serverHash1","llama_server_unchanged=$($serverHash0 -eq $serverHash1)",
+    "llama_server_version=$versionText","process_exit_code=$($proc.ExitCode)",
+    "free_vram_before_mb=$($gpuBefore.FreeMB)","total_vram_used_before_mb=$($gpuBefore.UsedMB)","peak_total_vram_used_mb=$peakTotalGpuUsedMB",
+    "free_vram_after_mb=$(if($gpuAfter){$gpuAfter.FreeMB}else{'unknown'})",
+    "peak_probe_process_vram_mb=$(if($gpuSamples -gt 0){$peakProcessGpuMB}else{'unknown'})","probe_gpu_memory_samples=$gpuSamples",
+    "peak_probe_working_set_mb=$peakWorkingMB","peak_probe_private_bytes_mb=$peakPrivateMB","free_ram_before_mb=$freeRamMB",
+    "requested_gpu_layers=99","actual_gpu_offload_log=$offloadLine","probe_report=$probeReport","stdout_log=$stdoutLog","stderr_log=$stderrLog"
+  )|Set-Content -LiteralPath $summary -Encoding UTF8
+  if($modelHash0 -ne $modelHash1 -or $dllHash0 -ne $dllHash1 -or $serverHash0 -ne $serverHash1){Stop-Safely 'A model/runtime file hash changed. Treat run as invalid; preserve reports.'}
+  if($proc.ExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $($proc.ExitCode). Inspect report; do not retry blindly." -ForegroundColor Yellow}
+  Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
+  Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. No screenshot is needed.'
+}catch{$_|Out-String|Write-Host;Write-Host 'Stopped safely. No process was killed and no model/runtime file was intentionally changed.' -ForegroundColor Yellow;exit 1}
