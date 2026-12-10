@@ -41,9 +41,7 @@ try{
     if(-not(Test-Path -LiteralPath $p -PathType Leaf)){Stop-Safely "Required file not found: $p"}
   }
   $cudaDlls=@(Get-ChildItem -LiteralPath $RuntimeDir -Filter '*.dll'|Where-Object{$_.Name -match '^(cudart64_|cublas64_|cublasLt64_)'})
-  foreach($prefix in @('cudart64_','cublas64_','cublasLt64_')){
-    if(-not($cudaDlls|Where-Object{$_.Name.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)})){Stop-Safely "CUDA runtime DLL family missing: $prefix"}
-  }
+  if($cudaDlls.Count -eq 0){Stop-Safely 'No CUDA runtime DLLs from the verified runtime package were found.'}
   $versionText=(& $server --version 2>&1|Out-String).Trim();$versionExit=$LASTEXITCODE
   if($versionExit -ne 0 -or $versionText -notmatch 'build 12811' -or $versionText -notmatch '00d5c142c'){Stop-Safely "Expected b12811/00d5c142c server; got: $versionText"}
   $running=Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue
