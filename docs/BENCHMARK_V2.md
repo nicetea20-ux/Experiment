@@ -93,3 +93,21 @@ The next validation steps are:
 2. Test robustness to neutral wording, reordered clauses and lexical controls.
 3. Add label-permutation controls and calibration/stability analysis.
 4. Replicate on another base model before making cross-model claims.
+
+
+## Paired counterfactual activation analysis (DEV-6.1)
+
+The paired analysis compares scenarios within the same domain group while holding the other three factorial variables fixed. For each pair it computes the activation difference as the higher-factor state minus the lower-factor state.
+
+The primary contrasts are valence -1 to 0 and 0 to +1, plus 0 to 1 for uncertainty, agency and competence. With the complete 8-domain benchmark this yields 64 pairs for each valence contrast and 96 pairs for each binary contrast (416 paired comparisons total).
+
+For every layer and contrast the analyzer reports:
+
+- mean activation-delta norm and within-domain pair alignment;
+- exact matched scenario IDs and prompt SHA-256 hashes for every pair, preserved in the per-domain audit records;
+- cosine agreement between domain-level mean directions;
+- leave-one-domain-out cosine: the held-out domain's mean delta is compared with the direction averaged from the other domains;
+- an exact domain-level sign-flip reference p-value (when there are at most 12 groups), plus Benjamini-Hochberg q-values across the full layer/contrast family;
+- descriptive bootstrap intervals over held-out domains.
+
+Domain groups, not individual pairs, are the independent units for cross-domain generalization. Summary medians across layers are descriptive only. No best layer is selected in this analysis. The sign-flip test is an exploratory directional-consistency control, not a proof of causal representation or subjective experience. It does not replace independent paraphrases, held-out task families, lexical controls, or subsequent interventions.

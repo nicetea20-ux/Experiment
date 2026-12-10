@@ -1,0 +1,129 @@
+name: Experiment — publish DEV-6.2A preview
+
+on:
+  push:
+    branches:
+      - dev-6-1-counterfactual-analysis
+    paths:
+      - ".github/workflows/publish-releases.yml"
+      - "src/**"
+      - "worker/**"
+      - "scenarios/**"
+      - "tests/**"
+      - "requirements-dev.txt"
+      - "requirements-engine.txt"
+      - "pyproject.toml"
+      - "README.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: experiment-release-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish preview
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: dev-6-1-counterfactual-analysis
+
+      - name: Record exact source commit
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          "RELEASE_SOURCE_SHA=$sha" >> $env:GITHUB_ENV
+          Write-Host "Release source: $sha"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install application and build dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Run tests and lint
+        run: |
+          python -m pytest -q
+          ruff check .
+
+      - name: Build Windows desktop application
+        run: >
+          python -m PyInstaller
+          --noconfirm
+          --clean
+          --onedir
+          --windowed
+          --name ExperimentWorkbench
+          --paths src
+          --add-data "worker;worker"
+          --add-data "scenarios;scenarios"
+          src/experiment_workbench/__main__.py
+
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        run: |
+          $exe = "dist/ExperimentWorkbench/ExperimentWorkbench.exe"
+          if (-not (Test-Path $exe)) { throw "Packaged executable was not created." }
+          $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+          Write-Host "Packaged executable exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) { throw "Packaged executable smoke test failed." }
+
+      - name: Package portable ZIP and checksum
+        shell: pwsh
+        env:
+          RELEASE_TAG: v0.2.0-dev.2
+        run: |
+          Copy-Item README.md dist/ExperimentWorkbench/README.md
+          New-Item -ItemType Directory -Force -Path "dist/ExperimentWorkbench/docs" | Out-Null
+          Copy-Item docs/WORKBENCH_PLAN.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/EXPERIMENT_FORMAT.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/DEV_6_2_CROWD_ENVENT_PROTOCOL.md dist/ExperimentWorkbench/docs/
+          Copy-Item docs/CROWD_ENVENT_QUICKSTART.md dist/ExperimentWorkbench/docs/
+          $zip = "dist/ExperimentWorkbench-Windows-x64-$env:RELEASE_TAG.zip"
+          Compress-Archive -Path "dist/ExperimentWorkbench/*" -DestinationPath $zip -CompressionLevel Fastest -Force
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $zip -Leaf)" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+          "RELEASE_ZIP=$zip" >> $env:GITHUB_ENV
+          "RELEASE_SHA256=$zip.sha256" >> $env:GITHUB_ENV
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v0.2.0-dev.2
+          RELEASE_TITLE: Experiment Workbench v0.2.0-dev.2 — DEV-6.2A preview
+          RELEASE_NOTES: |
+            Experimental Windows preview for DEV-6.2A: naturalistic validation on the crowd-enVENT human-event corpus.
+
+            Includes a local corpus importer/auditor, a dedicated activation capture worker that stores record IDs and source hashes inside NPZ, and a nested grouped regression analyzer with mean, prompt-emotion and lexical TF-IDF baselines.
+
+            This is a CLI preview. The new crowd-enVENT workflow is not yet connected to the Velvet Lab GUI. See docs/CROWD_ENVENT_QUICKSTART.md for the PowerShell steps.
+
+            The full 3,528-record capture and analysis have not yet been run on the maintainer's target machine. Code and synthetic-fixture tests pass Research CI; no real-corpus activation results are included.
+
+            This naturalistic dataset does not provide a complete matched-pair design for the project's four factors. It cannot establish subjective experience or consciousness. Existing MOT-EXP1 runs remain read-only.
+          RELEASE_PRERELEASE: "true"
+        run: |
+          $releaseArgs = @(
+            "release", "create", $env:RELEASE_TAG,
+            $env:RELEASE_ZIP, $env:RELEASE_SHA256,
+            "--repo", $env:GITHUB_REPOSITORY,
+            "--title", $env:RELEASE_TITLE,
+            "--notes", $env:RELEASE_NOTES,
+            "--target", $env:RELEASE_SOURCE_SHA,
+            "--prerelease"
+          )
+          gh @releaseArgs
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed for $env:RELEASE_TAG." }

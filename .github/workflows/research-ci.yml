@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev-6-1-counterfactual-analysis
     paths:
       - "src/**"
       - "tests/**"

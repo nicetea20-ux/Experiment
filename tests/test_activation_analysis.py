@@ -32,7 +32,7 @@ def test_analysis_returns_grouped_metrics_for_each_layer_and_target():
     activations, manifest = _pilot_fixture()
     original = activations.copy()
 
-    metrics, summary = analyze_activations(activations, manifest)
+    metrics, counterfactual_metrics, summary = analyze_activations(activations, manifest)
 
     assert len(metrics) == 4 * 4
     assert summary["scenario_count"] == 8
@@ -52,16 +52,17 @@ def test_analysis_returns_grouped_metrics_for_each_layer_and_target():
 
 def test_analysis_report_writes_separate_files_without_touching_source(tmp_path):
     activations, manifest = _pilot_fixture()
-    metrics, summary = analyze_activations(activations, manifest)
+    metrics, counterfactual_metrics, summary = analyze_activations(activations, manifest)
     source = tmp_path / "source-run"
     source.mkdir()
     output = tmp_path / "analysis-run"
 
-    _write_report(output, source, metrics, summary)
+    _write_report(output, source, metrics, summary, counterfactual_metrics)
 
     assert (output / "analysis_summary.json").is_file()
     assert (output / "layer_metrics.csv").is_file()
     assert (output / "report.md").is_file()
+    assert (output / "counterfactual_metrics.csv").is_file()
     assert list(source.iterdir()) == []
 
 
@@ -78,7 +79,7 @@ def test_analysis_rejects_mismatched_manifest():
 
 def test_analysis_reports_macro_f1_confusion_and_group_variability():
     activations, manifest = _pilot_fixture()
-    metrics, summary = analyze_activations(activations, manifest)
+    metrics, counterfactual_metrics, summary = analyze_activations(activations, manifest)
 
     row = next(item for item in metrics if item["target"] == "valence")
     assert row["confusion_matrix_labels"] == ["-1", "0", "1"]

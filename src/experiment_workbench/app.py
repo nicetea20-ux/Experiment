@@ -853,7 +853,8 @@ class ExperimentWorkbench(tk.Tk):
         confirmed = messagebox.askyesno(
             "Первичный анализ активаций",
             "Будут прочитаны сохранённые hidden states и рассчитаны grouped linear probes "
-            "для валентности, неопределённости, агентности и компетентности. "
+            "для валентности, неопределённости, агентности и компетентности, а также "
+            "парные контрфактические сравнения при изменении одного фактора. "
             "Модель повторно не загружается. Исходные файлы не изменяются. Продолжить?",
         )
         if not confirmed:
@@ -970,6 +971,7 @@ class ExperimentWorkbench(tk.Tk):
             payload = json.loads(summary_path.read_text(encoding="utf-8"))
             summary = payload["summary"]
             metrics = payload["layer_metrics"]
+            counterfactual_metrics = payload.get("counterfactual_metrics", [])
         except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
             self.analysis_result_text.configure(state="normal")
             self.analysis_result_text.delete("1.0", "end")
@@ -1000,13 +1002,30 @@ class ExperimentWorkbench(tk.Tk):
                 f"разброс по группам {result.get('fold_balanced_accuracy_std', 0.0):.3f} · "
                 f"separation RMS {separation_text}"
             )
+        cf_summary = summary.get("counterfactual_summary", {})
+        lines.extend(["", "Парный контрфактический анализ:"])
+        if cf_summary.get("status") == "available":
+            lines.append(
+                f"• {cf_summary.get('contrast_count', 0)} контрастов · "
+                f"{cf_summary.get('pair_count', 0)} парных сравнений · "
+                f"{len(counterfactual_metrics)} оценок по слоям. Подробности: counterfactual_metrics.csv"
+            )
+            for item in cf_summary.get("contrasts", []):
+                median = item.get("median_loo_domain_cosine_across_layers")
+                median_text = f"{median:.3f}" if isinstance(median, (int, float)) else "н/д"
+                lines.append(
+                    f"  {item['label']} ({item['from_label']} → {item['to_label']}): "
+                    f"медиана LO(D)O cosine по слоям {median_text}"
+                )
+        else:
+            lines.append(str(cf_summary.get("message", "Недоступен для этого набора.")))
         lines.extend(
             [
                 "",
                 summary["warning"],
                 "",
                 f"Файлы отчёта: {directory}",
-                "analysis_summary.json · layer_metrics.csv · report.md · analysis-worker.log",
+                "analysis_summary.json · layer_metrics.csv · counterfactual_metrics.csv · report.md · analysis-worker.log",
             ]
         )
         self.analysis_result_text.configure(state="normal")

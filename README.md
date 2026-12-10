@@ -31,7 +31,7 @@
 - отдельные JSON/CSV/Markdown-отчёты без изменения исходных MOT-EXP1 файлов;
 - тесты и Windows portable build через GitHub Actions без загрузки ZIP в Actions Artifacts.
 
-Анализатор дополнен macro-F1, F1 по классам, confusion matrix, метриками по каждому отложенному домену и описательным 95% bootstrap-интервалом по группам. Основной набор balanced_factorial_v2 содержит 192 сценария: полный перебор четырёх факторов внутри восьми предметных областей. Прежний factorial_v2 на 144 сценария и pilot_v1 на 16 сценариев сохранены как отдельные варианты. Синтетический перенос между доменами всё ещё не заменяет независимые человеческие перефразирования и внешние задачи. Причинные вмешательства и мотивационная симуляция будут добавляться последовательно.
+Анализатор дополнен macro-F1, F1 по классам, confusion matrix, метриками по каждому отложенному домену и описательным 95% bootstrap-интервалом по группам. Добавлен парный контрфактический анализ с leave-one-domain-out cosine и отдельным counterfactual_metrics.csv. Основной набор balanced_factorial_v2 содержит 192 сценария: полный перебор четырёх факторов внутри восьми предметных областей. Прежний factorial_v2 на 144 сценария и pilot_v1 на 16 сценариев сохранены как отдельные варианты. Синтетический перенос между доменами всё ещё не заменяет независимые человеческие перефразирования и внешние задачи. Причинные вмешательства и мотивационная симуляция будут добавляться последовательно. Для следующего подэтапа DEV-6.2A подготовлен naturalistic-конвейер на crowd-enVENT: отдельный импортёр, capture с record IDs внутри NPZ и nested grouped regression analyzer с текстовым, prompt-emotion и средним baseline. См. [протокол DEV-6.2A](docs/DEV_6_2_CROWD_ENVENT_PROTOCOL.md). Реальные активации и результаты на пользовательской модели ещё не получены.
 
 ## Текущая исследовательская траектория Neural Core
 
@@ -57,9 +57,9 @@
 
 ## Windows-приложение
 
-Последний portable ZIP публикуется в rolling pre-release:
+Стабильный выпуск: **[Experiment Workbench v0.1.0](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.1.0)**.
 
-**[Experiment Workbench — Continuous Windows Build](https://github.com/nicetea20-ux/Experiment/releases/tag/experiment-continuous)**
+Предварительная сборка: **[Experiment Workbench v0.2.0-dev.2 — DEV-6.2A preview](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.2.0-dev.2)**. Это экспериментальная Windows-сборка с CLI-конвейером для crowd-enVENT: локальный importer/audit, отдельный capture worker с record IDs внутри NPZ и nested grouped regression analyzer с тремя baseline. Программный путь и 13 unit-тестов проходят GitHub Research CI. Новый crowd-enVENT pipeline пока не подключён к кнопкам Velvet Lab; команды PowerShell описаны в [краткой инструкции](docs/CROWD_ENVENT_QUICKSTART.md). Полный capture и анализ корпуса на пользовательской модели ещё не выполнялись; label-permutation, reader agreement и GUI integration остаются открытыми задачами. Не трактовать результаты как доказательство переживаний или причинности.
 
 Внутри:
 - ExperimentWorkbench.exe;
@@ -124,6 +124,7 @@ python -m experiment_workbench
 - [Подробный план Workbench](docs/WORKBENCH_PLAN.md)
 - [Формат результатов экспериментов](docs/EXPERIMENT_FORMAT.md)
 - [Дизайн расширенного факторного набора v2](docs/BENCHMARK_V2.md)
+- [Протокол DEV-6.2A: crowd-enVENT и проверка на человеческих текстах](docs/DEV_6_2_CROWD_ENVENT_PROTOCOL.md)
 - [Исследовательские этапы и методика](README.md#статус)
 
 
