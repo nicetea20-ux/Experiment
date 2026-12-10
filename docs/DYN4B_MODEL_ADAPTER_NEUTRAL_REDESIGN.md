@@ -1,7 +1,7 @@
 # DYN-4B — переход к model-adapter-neutral protocol
 
 **Дата:** 10 декабря 2026 года  
-**Статус:** проектирование нового feasibility gate. Старый DYN-4B-1 на Qwen3-1.7B-Base архивирован и не продолжается. Новое обучение запрещено до прохождения no-training integration gate.  
+**Статус:** no-training Gate 2 выполняется. 10 декабря 2026 первый локальный single-token BOS/input-embedding smoke на Qwen3 GGUF + llama.cpp b12811 прошёл, но полный Gate 2 остаётся OPEN. Старый DYN-4B-1 на Qwen3-1.7B-Base архивирован и не продолжается. Новое обучение запрещено до прохождения no-training integration gate.  
 **Связанный разбор:** [DYN-4B model-interface postmortem](https://github.com/nicetea20-ux/AI_Research/blob/main/AI_Girlfriend_Next/RESEARCH_POSTMORTEM_DYN4B_MODEL_INTERFACE.md).  
 **Цель:** сделать исследование переносимым на разные семейства моделей и runtime без притворства, будто все GGUF-модели имеют одинаковый интерфейс внутренних состояний.
 
@@ -209,7 +209,9 @@ Path B не начинать, пока Path A не оценён и не пока
 
 Launcher требует остановленного `llama-server.exe`, не менее 5 000 MB свободной VRAM и 4 096 MB свободной RAM, `nvidia-smi`, MSVC x64 и локальные runtime DLL. Он не убивает процессы, ничего не скачивает и не изменяет модель. Requested GPU layers = 99; если модель не помещается, загрузка должна завершиться ошибкой и тест нельзя обходить снижением preflight без отдельного пересмотра.
 
-**Текущий статус:** исходник и launcher подготовлены и просмотрены, но первая компиляция MSVC и локальный запуск ещё не выполнены. Probe пока не является PASS и не закрывает Gate 2. Он также не проверяет полный chat-template/tokenizer parity, независимые sequence states, checkpoint/cancel, causal benefit, произвольную запись в hidden layer или глубокий layer capture. См. [README](../native/dyn4b2_probe/README.md) и [protocol](DYN4B2_NATIVE_PROBE_PROTOCOL.md).
+**Фактический статус (10 декабря 2026):** локальный native host собран и запущен. Для пары `RUadapt Q4_K_M.gguf` + llama.cpp b12811 / commit `00d5c142c` CUDA backend обнаружен, offload составил `37/37`. Replay точного captured входа Qwen3 block 0 через `llama_batch_ext_add_embd` воспроизвёл весь BOS logits-вектор с нулевым отличием; repeatability, reset, finite controls и non-zero perturbation прошли. SHA-256 GGUF, `llama.dll` и `llama-server.exe` до/после совпали; обучения и записи модели не было. Детальные hashes/ресурсы и caveats внесены в [native probe protocol](DYN4B2_NATIVE_PROBE_PROTOCOL.md).
+
+**Это только single-token smoke PASS; Gate 2 не закрыт.** Не проверены tokenizer/chat-template parity, несколько токенов и их позиции, независимые sequence states, save/restore, error/cancel и per-process VRAM. Отчёт показывает `n_ctx=64` requested при фактическом размере `256`; поле `process_exit_code` пусто. Эти две диагностические неопределённости нужно разобрать до расширения эксперимента. Следующий run должен проверять новую функциональность, а не повторять прежний BOS тест.
 
 ### Gate 3 — adapter contract and Core handshake
 
@@ -261,4 +263,4 @@ Launcher требует остановленного `llama-server.exe`, не м
 ## 9. Следующий конкретный шаг
 
 GGUF inspector и metadata/tensor descriptor review первого локального compatibility fixture выполнены, но полный Identity Lock остаётся открытым: upstream provenance/license и SHA-256 самого GGUF неизвестны. Runtime Passport получен: `llama-server.exe` — b12811 / commit `00d5c142c`, executable SHA-256 `a8ea7129882e77a29d014cfbb746092276b47fe2bdf04b7ffe5e6a5562d565e7`; `RUadapt Q4_K_M.gguf` загружена, runtime сообщает backend `cuda`, обычный запрос успешно обработан. Это не подтверждает точное число GPU-offloaded layers или расход VRAM.
-Следующий шаг — пользовательский запуск подготовленного native probe по инструкции `native/dyn4b2_probe/README.md`. Сначала дождаться завершения локальной компиляции и сохранить `compile.log`; затем проверить `probe-report.txt`, `run-summary.txt` и `stderr.log`. Не начинать обучение, не менять production app/runtime и не повторять старый HF residual experiment.
+Следующий шаг — пользовательский запуск подготовленного native probe по инструкции `native/dyn4b2_probe/README.md`. Локальная компиляция и первый BOS smoke уже завершены. Не повторять их без причины. Следующая работа — выяснить расхождение `n_ctx=64`/actual `256` и пустое поле `process_exit_code`, затем расширить no-training probe на multi-token/positions, sequence isolation, save/restore, cancel/error, tokenizer/chat-template parity и process-level ресурсы. Не начинать обучение, не менять production app/runtime и не повторять старый HF residual experiment.
