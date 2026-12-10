@@ -57,9 +57,11 @@
 
 ## Windows-приложение
 
-Стабильный выпуск: **[Experiment Workbench v0.1.0](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.1.0)**.
+**Текущая Windows-сборка из main:** [Experiment Workbench — Continuous Windows Build](https://github.com/nicetea20-ux/Experiment/releases/tag/experiment-continuous). Это автоматически обновляемый rolling pre-release с последним кодом ветки `main`, включая парный контрфактический анализ DEV-6.1 и CLI-конвейер DEV-6.2A.
 
-Предварительная сборка: **[Experiment Workbench v0.2.0-dev.2 — DEV-6.2A preview](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.2.0-dev.2)**. Это экспериментальная Windows-сборка с CLI-конвейером для crowd-enVENT: локальный importer/audit, отдельный capture worker с record IDs внутри NPZ и nested grouped regression analyzer с тремя baseline. Программный путь и 13 unit-тестов проходят GitHub Research CI. Новый crowd-enVENT pipeline пока не подключён к кнопкам Velvet Lab; команды PowerShell описаны в [краткой инструкции](docs/CROWD_ENVENT_QUICKSTART.md). Полный capture и анализ корпуса на пользовательской модели ещё не выполнялись; label-permutation, reader agreement и GUI integration остаются открытыми задачами. Не трактовать результаты как доказательство переживаний или причинности.
+**Стабильный выпуск:** [Experiment Workbench v0.1.0](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.1.0). Исторический снимок DEV-6.2A: [v0.2.0-dev.2](https://github.com/nicetea20-ux/Experiment/releases/tag/v0.2.0-dev.2).
+
+DEV-6.2A остаётся CLI-конвейером: crowd-enVENT pipeline пока не подключён к кнопкам Velvet Lab; команды PowerShell описаны в [краткой инструкции](docs/CROWD_ENVENT_QUICKSTART.md). Полный capture и анализ корпуса на пользовательской модели ещё не выполнялись; label-permutation, reader agreement и GUI integration остаются открытыми задачами. Не трактовать результаты как доказательство переживаний или причинности.
 
 Внутри:
 - ExperimentWorkbench.exe;
