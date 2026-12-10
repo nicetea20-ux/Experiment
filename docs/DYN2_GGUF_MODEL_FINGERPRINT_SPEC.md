@@ -154,3 +154,42 @@ GGUF inspector должен:
 - На реальном GGUF вывод совпадает с независимым просмотрщиком/официальным GGUF reader.
 
 **Результат DYN-2 / первичный Gate 1:** read-only паспорт первого доступного локального GGUF успешно получен 10 декабря 2026; детали и границы результата зафиксированы в разделе 8. Это закрывает запуск инспектора и чтение metadata/tensor descriptors на одном реальном файле, но не полный Model Identity Lock: upstream checkpoint/converted repository и license остаются `unknown`, SHA-256 не рассчитан, а runtime не проверялся. Не делать из этого GGUF постоянную целевую модель. Следующий шаг — зафиксировать фактический llama.cpp executable/build/args и продолжить общий model-adapter feasibility; тот же протокол позднее повторяется на модели, выбранной для конечной системы. Stable v0.2.1 не трогать.
+
+## 8. Первый реальный пользовательский запуск (10 декабря 2026)
+
+Пользователь запустил GGUF inspector через Windows UI на файле `RUadapt Q4_K_M.gguf`. Результат в интерфейсе: `ЗАГОЛОВОК И МЕТАДАННЫЕ ПРОЧИТАНЫ`; веса модели не загружались.
+
+Зафиксированные значения из отчёта:
+
+| Поле | Значение |
+|---|---|
+| Размер файла | 2.316 GiB (2,486,509,344 bytes) |
+| GGUF | v3, little-endian |
+| Архитектура | `qwen3` |
+| Имя в metadata | `RuadaptQwen3 4B Instruct` |
+| Base name / size label | `RuadaptQwen3` / `4B` |
+| File type | `MOSTLY_Q4_K_M` (15) |
+| Quantization version | 2 |
+| Blocks | 36 |
+| Embedding length | 2560 |
+| Context length | 40960 |
+| Vocabulary | 146260 |
+| Attention / KV heads | 32 / 8 |
+| Tensor count | 398 |
+| Tensor histogram | Q4_K: 216; F32: 145; Q6_K: 37 |
+| Tokenizer metadata | model `gpt2`; pre-tokenizer `qwen2` |
+| Chat template | присутствует, 4116 символов |
+| Fine-tune metadata | `Instruct` |
+| Language metadata | не указаны |
+| Source/checkpoint repository | не указан |
+| Source/publication URL | не указан |
+| Converted GGUF repository | не указан |
+| License metadata | не указана |
+| SHA-256 | не вычислялся |
+
+**Интерпретация:** это подтверждает, что inspector разобрал заголовок, metadata и tensor descriptors данного реального файла. Это не проверка tensor payload integrity, реальной загрузки модели, upstream checkpoint/revision, происхождения адаптации, tokenizer parity или runtime compatibility. Base/Instruct/adapter происхождение нельзя считать доказанным только по строке metadata.
+
+Этот GGUF — первый доступный локальный compatibility fixture, а не утверждённая или конечная production-модель. Полный Model Identity Lock для будущего выбранного кандидата потребуется выполнить отдельно.
+
+После обнаружения неудобства, что отчёт нельзя скопировать из UI, в `app.py` добавлена кнопка **«Копировать отчёт»**. Изменение прошло автоматический Research CI (run #155) и Windows portable build (run #106, включая smoke-test упакованного приложения); rolling pre-release опубликован. Само нажатие кнопки ещё не проверялось пользователем вручную.
+
