@@ -1,6 +1,6 @@
 # DYN-4B-2 — native no-training feasibility probe
 
-**Статус:** 10 декабря после исправления PowerShell capture и запуска native host с `-WorkingDirectory $RuntimeDir` локальная компиляция и запуск прошли. Ограниченный BOS/single-sequence probe завершился `overall_gate=PASS`. Это подтверждает input-embedding replay только для одного токена; полный DYN-4B Gate 2 остаётся OPEN. Причины расхождения `n_ctx=64`/`actual=256` и пустого `process_exit_code` ещё расследуются.  
+**Статус:** 10 декабря после исправления PowerShell capture и запуска native host с `-WorkingDirectory $RuntimeDir` локальная компиляция и запуск прошли. Ограниченный BOS/single-sequence probe завершился `overall_gate=PASS`. Это подтверждает input-embedding replay только для одного токена; полный DYN-4B Gate 2 остаётся OPEN. `n_ctx=64` → `actual=256` объясняется штатным padding в b12811; пустой `process_exit_code` требует сверки версии launcher, использованной для запуска.  
 **Fixture:** локальный `RUadapt Q4_K_M.gguf`, metadata сообщают `qwen3`.  
 **Runtime:** установленный llama.cpp b12811 из Runtime Passport.  
 **Область:** только input-embedding path. Без обучения и production-интеграции.
@@ -36,7 +36,7 @@ SHA-256:
 | Загрузка модели / создание контекста | 1641 / 140 ms |
 | Baseline forward | около 203 ms |
 
-**Ограничения телеметрии и отчёта:** per-process VRAM sample отсутствует (`probe_gpu_memory_samples=0`), поэтому общий GPU peak не является измерением потребления одного probe. В отчёте запрошен `n_ctx=64`, но фактический `llama_n_ctx(c)` равен `256`; причина неизвестна. `process_exit_code` в `run-summary.txt` пуст, несмотря на `overall_gate=PASS` в native report. `stderr.log` содержит подробный обычный вывод llama.cpp (около 380 KB); сам факт наличия stderr не означает ошибку. Provenance/source и license GGUF остаются `unknown`.
+**Ограничения телеметрии и отчёта:** per-process VRAM sample отсутствует (`probe_gpu_memory_samples=0`), поэтому общий GPU peak не является измерением потребления одного probe. В отчёте запрошен `n_ctx=64`, а фактический `llama_n_ctx(c)` равен `256`. Это ожидаемо: исходник b12811 выполняет `GGML_PAD(cparams.n_ctx, 256)` перед созданием context ([строки 423–430](https://github.com/ggml-org/llama.cpp/blob/b12811/src/llama-context.cpp#L423-L430)). `process_exit_code` в `run-summary.txt` пуст, несмотря на `overall_gate=PASS` в native report. При этом текущий tracked `run.ps1` считывает `$proc.ExitCode` после `WaitForExit`; нужно установить, совпадает ли версия launcher в архиве с текущим исходником, прежде чем вносить исправление. `stderr.log` содержит подробный обычный вывод llama.cpp (около 380 KB); сам факт наличия stderr не означает ошибку. Provenance/source и license GGUF остаются `unknown`.
 
 Пакет результата: `20261210-191125.rar` (локальный архив отчёта и логов; не включать бинарный архив в Git).
 
@@ -91,7 +91,7 @@ SHA-256:
 
 Локальный `overall_gate=PASS` подтверждает только следующее: **данная пара Qwen3 GGUF/runtime принимает внешний input embedding и сохраняет BOS baseline, когда ей передан точный captured вход layer 0.**
 
-Это не доказывает полезную семантику памяти, возможность произвольной записи в скрытые слои, причинную пользу Temporal Memory Core или готовность adapter. Полный Gate 2 остаётся открытым. Следующие no-training проверки: multi-token replay с позициями/порядком, изоляция нескольких sequence, save/restore, error/cancel, tokenizer/chat-template parity с обычным server path и per-process resource telemetry. Сначала разобраться с `n_ctx=64` → actual `256` и пустым `process_exit_code`; не повторять тот же BOS smoke без изменения кода/гипотезы.
+Это не доказывает полезную семантику памяти, возможность произвольной записи в скрытые слои, причинную пользу Temporal Memory Core или готовность adapter. Полный Gate 2 остаётся открытым. Следующие no-training проверки: multi-token replay с позициями/порядком, изоляция нескольких sequence, save/restore, error/cancel, tokenizer/chat-template parity с обычным server path и per-process resource telemetry. Считать `n_ctx=64` → actual `256` штатным padding; проверить происхождение пустого `process_exit_code` по точной версии launcher. Не повторять тот же BOS smoke без изменения кода/гипотезы.
 
 ## Версии и происхождение
 
