@@ -175,6 +175,8 @@ Path B не начинать, пока Path A не оценён и не пока
 
 Точный runtime build уже закреплён в production build script `AI_Girlfriend_Next/packaging/prepare_llama_runtime.py`: upstream tag `b12811`, release engine asset SHA-256 `60987baab09c8f7ed6858bc85cd068ab03e9b6b2e181e27ceb043273bdb0ccfb`, CUDA runtime asset SHA-256 `8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6`. Это hashes архивов, а не отдельного `llama-server.exe`; фактический runtime executable hash и `--version` должны быть считаны с установленной сборки. Скрипт извлекает `llama-server.exe`, DLL и license files; он не поставляет C API headers/import libraries. Поэтому нельзя считать, что в готовом runtime package уже есть готовый SDK для native binding.
 
+**Практический способ обнаружения на Windows:** packaged AI Girlfriend Next по умолчанию хранит runtime в `<каталог desktop EXE>\\Engine\\runtime\\llama-server.exe`; если задан `AI_GIRLFRIEND_HOME`, корнем становится каталог из этой переменной. Точный активный путь нужно брать у реально запущенного процесса `llama-server.exe`, когда AI Girlfriend Next уже загрузила модель. Для runtime passport собрать executable path, SHA-256 отдельного `llama-server.exe`, вывод `--version` и фактическую command line. Важно: `llama_server.py` передаёт временный секрет через аргумент `--api-key`; raw command line нельзя копировать в отчёт. Любой сбор/вывод аргументов обязан маскировать значение после `--api-key` до передачи пользователю или сохранения.
+
 
 Этот локальный профиль — только первый тестовый fixture для проверки инструментария и runtime-пути. Он не выбирает production-модель и не должен превращаться в скрытую зависимость общего adapter contract, Installed Model Discovery или test runner.
 
