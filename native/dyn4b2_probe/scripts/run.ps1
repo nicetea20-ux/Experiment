@@ -104,7 +104,8 @@ exit /b %errorlevel%
   if($compileExit -ne 0 -or -not(Test-Path -LiteralPath $probeExe -PathType Leaf)){Stop-Safely "Probe compilation failed (exit $compileExit). See compile.log. No model/runtime files changed."}
   Write-PreflightLog "Starting bounded CUDA probe. Free VRAM before load: $($gpuBefore.FreeMB) MB."
   $argLine='--runtime-dir "'+$RuntimeDir+'" --model "'+$ModelPath+'" --report "'+$probeReport+'"'
-  $proc=Start-Process -FilePath $probeExe -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+  Write-PreflightLog "Launching native probe with working directory set to runtime folder: $RuntimeDir"
+  $proc=Start-Process -FilePath $probeExe -ArgumentList $argLine -WorkingDirectory $RuntimeDir -PassThru -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
   $peakWorkingMB=0;$peakPrivateMB=0;$peakProcessGpuMB=0;$gpuSamples=0;$peakTotalGpuUsedMB=$gpuBefore.UsedMB
   while(-not $proc.HasExited){
     $proc.Refresh();$p=Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
@@ -113,7 +114,8 @@ exit /b %errorlevel%
     $pg=Get-ProcessGpuMemory $smi $proc.Id;if($null -ne $pg){$gpuSamples++;$peakProcessGpuMB=[math]::Max($peakProcessGpuMB,$pg)}
     Start-Sleep -Milliseconds 750
   }
-  $proc.Refresh();$proc.WaitForExit()
+  $proc.WaitForExit();$proc.Refresh()
+  $probeExitCode=$proc.ExitCode
   $modelHash1=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $dllHash1=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
   $serverHash1=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -124,7 +126,7 @@ exit /b %errorlevel%
     "model_sha256_before=$modelHash0","model_sha256_after=$modelHash1","model_file_unchanged=$($modelHash0 -eq $modelHash1)",
     "llama_dll_sha256_before=$dllHash0","llama_dll_sha256_after=$dllHash1","llama_dll_unchanged=$($dllHash0 -eq $dllHash1)",
     "llama_server_sha256_before=$serverHash0","llama_server_sha256_after=$serverHash1","llama_server_unchanged=$($serverHash0 -eq $serverHash1)",
-    "llama_server_version=$versionText","process_exit_code=$($proc.ExitCode)",
+    "llama_server_version=$versionText","probe_working_directory=$RuntimeDir","process_exit_code=$probeExitCode",
     "free_vram_before_mb=$($gpuBefore.FreeMB)","total_vram_used_before_mb=$($gpuBefore.UsedMB)","peak_total_vram_used_mb=$peakTotalGpuUsedMB",
     "free_vram_after_mb=$(if($gpuAfter){$gpuAfter.FreeMB}else{'unknown'})",
     "peak_probe_process_vram_mb=$(if($gpuSamples -gt 0){$peakProcessGpuMB}else{'unknown'})","probe_gpu_memory_samples=$gpuSamples",
@@ -134,7 +136,7 @@ exit /b %errorlevel%
   )|Set-Content -LiteralPath $summary -Encoding UTF8
   if($modelHash0 -ne $modelHash1 -or $dllHash0 -ne $dllHash1 -or $serverHash0 -ne $serverHash1){Stop-Safely 'A model/runtime file hash changed. Treat run as invalid; preserve reports.'}
   Add-Content -LiteralPath $summary -Value "status=completed" -Encoding UTF8
-  if($proc.ExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $($proc.ExitCode). Inspect report; do not retry blindly." -ForegroundColor Yellow}
+  if($probeExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $probeExitCode. Inspect report; do not retry blindly." -ForegroundColor Yellow}
   Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
   Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. compile.log is useful if compilation fails.'
 }catch{
