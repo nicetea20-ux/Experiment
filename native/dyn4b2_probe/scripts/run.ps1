@@ -34,7 +34,19 @@ $probeExe=Join-Path $buildRoot 'dyn4b2-llama-b12811-probe.exe'
 $probeReport=Join-Path $reportDir 'probe-report.txt'
 $stdoutLog=Join-Path $reportDir 'stdout.log';$stderrLog=Join-Path $reportDir 'stderr.log'
 $compileLog=Join-Path $reportDir 'compile.log';$summary=Join-Path $reportDir 'run-summary.txt'
+$preflightLog=Join-Path $reportDir 'preflight.log'
+$versionStdout=Join-Path $reportDir 'version.stdout.txt'
+$versionStderr=Join-Path $reportDir 'version.stderr.txt'
+$compileStdout=Join-Path $reportDir 'compile.stdout.txt'
+$compileStderr=Join-Path $reportDir 'compile.stderr.txt'
+function Write-PreflightLog([string]$Message){
+  $line="[$((Get-Date).ToString('o'))] $Message"
+  Add-Content -LiteralPath $preflightLog -Value $line -Encoding UTF8
+  Write-Host $Message
+}
+@('DYN4B2_NATIVE_PROBE_RUN',"timestamp=$((Get-Date).ToString('o'))","status=started","report_dir=$reportDir")|Set-Content -LiteralPath $summary -Encoding UTF8
 try{
+  Write-PreflightLog 'Preflight started.'
   if(-not(Test-Path -LiteralPath $ModelPath -PathType Leaf)){Stop-Safely "Model not found: $ModelPath"}
   if(-not(Test-Path -LiteralPath $RuntimeDir -PathType Container)){Stop-Safely "Runtime folder not found: $RuntimeDir"}
   foreach($p in @($source,(Join-Path $include 'llama.h'),(Join-Path $ggmlInclude 'ggml.h'),(Join-Path $ggmlInclude 'ggml-alloc.h'),$dll,$server,(Join-Path $RuntimeDir 'ggml-cuda.dll'))){
@@ -42,21 +54,31 @@ try{
   }
   $cudaDlls=@(Get-ChildItem -LiteralPath $RuntimeDir -Filter '*.dll'|Where-Object{$_.Name -match '^(cudart64_|cublas64_|cublasLt64_)'})
   if($cudaDlls.Count -eq 0){Stop-Safely 'No CUDA runtime DLLs from the verified runtime package were found.'}
-  $versionText=(& $server --version 2>&1|Out-String).Trim();$versionExit=$LASTEXITCODE
+  Write-PreflightLog 'Checking llama-server version using separate stdout/stderr files.'
+  $versionProcess=Start-Process -FilePath $server -ArgumentList '--version' -PassThru -Wait -NoNewWindow -RedirectStandardOutput $versionStdout -RedirectStandardError $versionStderr
+  $versionExit=$versionProcess.ExitCode
+  $versionOutText=if(Test-Path -LiteralPath $versionStdout){[System.IO.File]::ReadAllText($versionStdout)}else{''}
+  $versionErrText=if(Test-Path -LiteralPath $versionStderr){[System.IO.File]::ReadAllText($versionStderr)}else{''}
+  $versionText=($versionOutText+[Environment]::NewLine+$versionErrText).Trim()
+  Write-PreflightLog "llama-server --version exit code: $versionExit"
+  Write-PreflightLog "llama-server version output: $versionText"
   if($versionExit -ne 0 -or $versionText -notmatch 'build 12811' -or $versionText -notmatch '00d5c142c'){Stop-Safely "Expected b12811/00d5c142c server; got: $versionText"}
+  Write-PreflightLog 'Checking that no llama-server.exe process is running.'
   $running=Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue
   if($running){Stop-Safely 'llama-server.exe is still running. Unload the model or close AI Girlfriend Next first. No process will be killed.'}
+  Write-PreflightLog 'Checking NVIDIA GPU telemetry and free VRAM.'
   $smi=Find-NvidiaSmi;if(-not $smi){Stop-Safely 'nvidia-smi.exe not found; GPU availability cannot be measured safely.'}
   $gpuBefore=Get-GpuSnapshot $smi;if(-not $gpuBefore){Stop-Safely 'Could not query free VRAM.'}
   if($gpuBefore.FreeMB -lt 5000){Stop-Safely "Only $($gpuBefore.FreeMB) MB VRAM is free; need at least 5000 MB."}
   $os=Get-CimInstance Win32_OperatingSystem;$freeRamMB=[math]::Floor($os.FreePhysicalMemory/1024)
+  Write-PreflightLog "Available memory: VRAM=$($gpuBefore.FreeMB) MB; RAM=$freeRamMB MB."
   if($freeRamMB -lt 4096){Stop-Safely "Only $freeRamMB MB RAM is free; need at least 4096 MB."}
   $modelHash0=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $dllHash0=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
   $serverHash0=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
   $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   if(-not(Test-Path -LiteralPath $vswhere -PathType Leaf)){Stop-Safely 'Visual Studio Installer vswhere.exe not found.'}
-  $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+  $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
   if($LASTEXITCODE -ne 0 -or -not $vs){Stop-Safely 'MSVC x64 C++ toolchain not found.'}
   $vsDevCmd=Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
   if(-not(Test-Path -LiteralPath $vsDevCmd -PathType Leaf)){Stop-Safely 'VsDevCmd.bat not found.'}
@@ -70,12 +92,17 @@ if errorlevel 1 exit /b %errorlevel%
 cl.exe /nologo /std:c++17 /EHsc /O2 /MD /I"$include" /I"$ggmlInclude" "$source" /Fe:"$probeExe"
 exit /b %errorlevel%
 "@|Set-Content -LiteralPath $compileCmd -Encoding ASCII
-  Write-Host 'Compiling isolated b12811 native probe with MSVC x64...'
-  & $env:ComSpec /d /c ('call "'+$compileCmd+'"') *> $compileLog
-  $compileExit=$LASTEXITCODE
+  Write-PreflightLog 'Compiling isolated b12811 native probe with MSVC x64.'
+  $compileArguments='/d /c call "'+$compileCmd+'"'
+  $compileProcess=Start-Process -FilePath $env:ComSpec -ArgumentList $compileArguments -PassThru -Wait -NoNewWindow -RedirectStandardOutput $compileStdout -RedirectStandardError $compileStderr
+  $compileExit=$compileProcess.ExitCode
+  $compileText=''
+  if(Test-Path -LiteralPath $compileStdout){$compileText+=[System.IO.File]::ReadAllText($compileStdout)}
+  if(Test-Path -LiteralPath $compileStderr){$compileText+=[Environment]::NewLine+'[stderr]'+[Environment]::NewLine+[System.IO.File]::ReadAllText($compileStderr)}
+  [System.IO.File]::WriteAllText($compileLog,$compileText,[System.Text.Encoding]::UTF8)
   Get-Content -LiteralPath $compileLog | ForEach-Object { Write-Host $_ }
   if($compileExit -ne 0 -or -not(Test-Path -LiteralPath $probeExe -PathType Leaf)){Stop-Safely "Probe compilation failed (exit $compileExit). See compile.log. No model/runtime files changed."}
-  Write-Host "Starting bounded CUDA probe. Free VRAM before load: $($gpuBefore.FreeMB) MB."
+  Write-PreflightLog "Starting bounded CUDA probe. Free VRAM before load: $($gpuBefore.FreeMB) MB."
   $argLine='--runtime-dir "'+$RuntimeDir+'" --model "'+$ModelPath+'" --report "'+$probeReport+'"'
   $proc=Start-Process -FilePath $probeExe -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
   $peakWorkingMB=0;$peakPrivateMB=0;$peakProcessGpuMB=0;$gpuSamples=0;$peakTotalGpuUsedMB=$gpuBefore.UsedMB
@@ -106,11 +133,19 @@ exit /b %errorlevel%
     "probe_report=$probeReport","stdout_log=$stdoutLog","stderr_log=$stderrLog"
   )|Set-Content -LiteralPath $summary -Encoding UTF8
   if($modelHash0 -ne $modelHash1 -or $dllHash0 -ne $dllHash1 -or $serverHash0 -ne $serverHash1){Stop-Safely 'A model/runtime file hash changed. Treat run as invalid; preserve reports.'}
+  Add-Content -LiteralPath $summary -Value "status=completed" -Encoding UTF8
   if($proc.ExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $($proc.ExitCode). Inspect report; do not retry blindly." -ForegroundColor Yellow}
   Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
   Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. compile.log is useful if compilation fails.'
 }catch{
-  $_|Out-String|Write-Host
+  $errorText=$_|Out-String
+  $errorText|Write-Host
+  if($preflightLog){
+    try{
+      Add-Content -LiteralPath $preflightLog -Value ("[$((Get-Date).ToString('o'))] ERROR: "+$errorText) -Encoding UTF8
+      Add-Content -LiteralPath $summary -Value @("status=stopped","error=$($_.Exception.Message)") -Encoding UTF8
+    }catch{}
+  }
   if($reportDir){Write-Host ('Diagnostics folder: '+$reportDir)}
   Write-Host 'Stopped safely. No process was killed and no model/runtime file was intentionally changed.' -ForegroundColor Yellow
   exit 1
