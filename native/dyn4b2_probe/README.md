@@ -29,4 +29,8 @@
 
 PASS подтвердит только работоспособность input-embedding conditioning для этой конкретной пары GGUF/runtime. Это не доказывает полезную семантику памяти, произвольную запись в hidden layers или эквивалентность residual injection перед `lm_head`. Обучение не производится.
 
-Исходник подготовлен по точным публичным заголовкам b12811. Реальная компиляция MSVC и запуск на твоём ПК остаются первым машинным подтверждением; статическая проверка исходников не заменяет его.
+## Фактический статус — 10 декабря 2026
+
+Native host скомпилирован MSVC и запущен на локальной паре `RUadapt Q4_K_M.gguf` + llama.cpp b12811. Ограниченный BOS/single-sequence probe прошёл: CUDA backend обнаружен, offload `37/37`; replay captured layer-0 embedding через `llama_batch_ext_add_embd` совпал с обычным BOS path по всем logits (max abs diff `0`, RMSE `0`, cosine `1.0`). Repeatability, reset, finite controls и non-zero perturbation прошли. Обучение не проводилось, hashes модели и runtime до/после не изменились.
+
+**Важно:** этот результат закрывает только локальный single-token smoke. Полный Gate 2 остаётся OPEN: multi-token/position parity, sequence isolation, save/restore, cancel/error, tokenizer/chat-template parity и per-process VRAM ещё не проверены. В первом отчёте также осталось необъяснённым `n_ctx=64` requested vs actual `256` и пустое поле `process_exit_code`. Не запускай тот же BOS тест повторно без изменения проверки.
