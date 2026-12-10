@@ -1,7 +1,7 @@
 # DYN-2 — спецификация паспорта GGUF и идентификации production-модели
 
 **Дата:** 8 декабря 2026 года  
-**Статус на 10 декабря 2026:** read-only parser, UI и synthetic tests находятся в `main` (`src/experiment_workbench/core/gguf_inspector.py`, `tests/test_gguf_inspector.py`, `src/experiment_workbench/app.py`). Исторический отчёт фиксирует 10/10 синтетических parser-тестов на временной копии под CPython 3.13.5; целевой Python 3.11, portable Windows build и реальный production GGUF в этом протоколе всё ещё не подтверждены. Инспектор используется как первый шаг Gate 1 в DYN-4B-2; он не открывает runtime hidden-state access и не заменяет b12811 no-training feasibility.  
+**Статус на 10 декабря 2026:** read-only parser и UI находятся в `main` (`src/experiment_workbench/core/gguf_inspector.py`, `tests/test_gguf_inspector.py`, `src/experiment_workbench/app.py`). 10 декабря пользователь успешно запустил инспектор на Windows с реальным локальным файлом `RUadapt Q4_K_M.gguf`; заголовок, метаданные и tensor descriptors прочитаны. Это подтверждает работу parser/UI на одном реальном файле, но не проверяет целостность tensor payload, точное upstream-происхождение, загрузку в runtime или совместимость с llama.cpp. SHA-256 этого файла не вычислялся; source/checkpoint/converted-repository и license metadata отсутствуют. Этот файл — только первый compatibility fixture, не финальный выбор production-модели. Исторический отчёт фиксирует 10/10 синтетических parser-тестов на временной копии под CPython 3.13.5; целевой Python 3.11 и portable Windows build требуют отдельной проверки. В UI добавлена кнопка копирования GGUF-отчёта в clipboard; новый UI-пакет ещё не подтверждён пользователем. Инспектор не открывает runtime hidden-state access и не заменяет b12811 no-training feasibility.  
 **Назначение:** подготовить точный профиль текущей модели AI Girlfriend Next без загрузки весов в GPU/RAM и без изменения production-приложения.
 
 ## 1. Почему это нужно
@@ -116,7 +116,7 @@ GGUF inspector должен:
 В `main` сейчас находятся следующие файлы (первоначальная реализация разрабатывалась в `feat/gguf-model-fingerprint-20261208`):
 - `src/experiment_workbench/core/gguf_inspector.py` — read-only parser GGUF v2/v3;
 - `tests/test_gguf_inspector.py` — synthetic fixtures и проверки структуры;
-- UI для выбора GGUF-файла и просмотра метаданных в разделе «Модели».
+- UI для выбора GGUF-файла и просмотра метаданных в разделе «Модели», включая кнопку копирования сформированного отчёта в буфер обмена.
 
 Инспектор сканирует header, metadata и tensor descriptors. Он не читает данные самих тензоров, поэтому результат `valid` означает, что заголовок/метаданные/описания тензоров удалось разобрать, но **не** означает полную проверку целостности GGUF или tensor payload. В UI это предупреждение отображается явно. Паспорт также не включает GGUF в текущий MOT-EXP1 capture worker: тот по-прежнему использует HF Transformers.
 
@@ -132,10 +132,10 @@ GGUF inspector должен:
 ## 6. План проверки на Windows
 
 1. Установить/подготовить Workbench build из этой ветки только после того, как ветка пройдёт автоматические проверки в согласованном workflow.
-2. Выбрать реальный Qwen3-4B Q4 Ruadapt GGUF через UI.
-3. Прочитать metadata и записать отчёт.
-4. При необходимости нажать отдельную кнопку SHA-256 и подтвердить чтение всего файла; операция не должна блокировать UI.
-5. Сравнить хэш с источником конвертации.
+2. Выбрать имеющийся локальный GGUF через UI. Первый выполненный пример `RUadapt Q4_K_M.gguf` — временный compatibility fixture, не выбор конечной модели.
+3. Прочитать metadata и зафиксировать отчёт. **Выполнено 10 декабря 2026** на первом локальном compatibility fixture `RUadapt Q4_K_M.gguf`.
+4. SHA-256 не вычислялся; полный проход по файлу остаётся отдельной необязательной операцией.
+5. Сравнение хэша с внешним источником конвертации остаётся открытым, поскольку хэш не вычислялся и исходный repository в metadata не указан.
 6. Сверить architecture, layers, hidden size, vocab, context, tokenizer/chat template, fine-tune metadata, source/base metadata.
 7. Сверить runtime: фактический llama.cpp b12811 binary hash, build flags, CUDA runtime, args и chat template configuration.
 8. Зафиксировать, какие сведения подтверждены внешним источником, какие выведены только из GGUF metadata и какие неизвестны.
@@ -153,4 +153,4 @@ GGUF inspector должен:
 - Результат явно отделяет metadata-derived facts от неизвестного provenance.
 - На реальном GGUF вывод совпадает с независимым просмотрщиком/официальным GGUF reader.
 
-**Следующий шаг DYN-2 / Gate 1:** использовать существующий Workbench UI на локальном Qwen3-4B Q4 Ruadapt GGUF; зафиксировать metadata/tensor-type histogram, затем отдельно рассчитать SHA-256 по явному действию, сопоставить с внешней карточкой исходной модели и конвертера. После этого сверить точный установленный llama.cpp b12811 executable/build. Синтетические parser tests не заменяют этот реальный паспорт; последующий native C API feasibility остаётся отдельным Gate 2. Stable v0.2.1 не трогать.
+**Результат DYN-2 / первичный Gate 1:** read-only паспорт первого доступного локального GGUF успешно получен 10 декабря 2026; детали и границы результата зафиксированы в разделе 7. Это закрывает запуск инспектора и чтение metadata/tensor descriptors на одном реальном файле, но не полный Model Identity Lock: upstream checkpoint/converted repository и license остаются `unknown`, SHA-256 не рассчитан, а runtime не проверялся. Не делать из этого GGUF постоянную целевую модель. Следующий шаг — зафиксировать фактический llama.cpp executable/build/args и продолжить общий model-adapter feasibility; тот же протокол позднее повторяется на модели, выбранной для конечной системы. Stable v0.2.1 не трогать.
