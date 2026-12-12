@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [string]$ModelPath=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Models\RUadapt Q4_K_M.gguf'),
-  [string]$RuntimeDir=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Engine\runtime')
+  [string]$RuntimeDir=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Engine\runtime'),
+  [switch]$ExitCodeSelfTestOnly
 )
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
 function Stop-Safely([string]$Message){Write-Host ([Environment]::NewLine+"STOP: $Message") -ForegroundColor Red;throw $Message}
@@ -60,6 +61,21 @@ try{
   $exitTestCode=$exitTest.ExitCode
   if($null -eq $exitTestCode -or [int]$exitTestCode -ne 23){Stop-Safely "Start-Process exit-code self-test failed; expected 23, got '$exitTestCode'. Native probe was not started."}
   Write-PreflightLog 'Start-Process exit-code self-test: PASS (expected 23, received 23).'
+
+  if($ExitCodeSelfTestOnly){
+    @(
+      'DYN4B2_EXITCODE_SELF_TEST',
+      "timestamp=$((Get-Date).ToString('o'))",
+      'expected_exit_code=23',
+      "actual_exit_code=$exitTestCode",
+      'process_handle_cached=true',
+      'status=passed'
+    )|Set-Content -LiteralPath $summary -Encoding UTF8
+    Write-PreflightLog 'Self-test-only mode requested; stopping before model/runtime validation or model loading.'
+    Write-Host 'Exit-code self-test PASSED (expected 23, received 23). No model was loaded.'
+    Write-Host "Report saved to: $summary"
+    return
+  }
 
   if(-not(Test-Path -LiteralPath $ModelPath -PathType Leaf)){Stop-Safely "Model not found: $ModelPath"}
   if(-not(Test-Path -LiteralPath $RuntimeDir -PathType Container)){Stop-Safely "Runtime folder not found: $RuntimeDir"}
