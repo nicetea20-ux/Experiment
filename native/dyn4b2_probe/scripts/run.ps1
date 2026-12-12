@@ -47,6 +47,20 @@ function Write-PreflightLog([string]$Message){
 @('DYN4B2_NATIVE_PROBE_RUN',"timestamp=$((Get-Date).ToString('o'))","status=started","report_dir=$reportDir")|Set-Content -LiteralPath $summary -Encoding UTF8
 try{
   Write-PreflightLog 'Preflight started.'
+
+  # Regression test for PowerShell/PowerShell#20400:
+  # Start-Process -NoNewWindow can leave Process.ExitCode null unless Handle
+  # is accessed and cached while the child is still running.
+  $exitTestStdout=Join-Path $reportDir 'exit-code-selftest.stdout.txt'
+  $exitTestStderr=Join-Path $reportDir 'exit-code-selftest.stderr.txt'
+  $exitTest=Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c exit 23' -PassThru -NoNewWindow -RedirectStandardOutput $exitTestStdout -RedirectStandardError $exitTestStderr
+  $exitTestHandle=$exitTest.Handle
+  if($null -eq $exitTestHandle -or $exitTestHandle -eq [IntPtr]::Zero){Stop-Safely 'Could not cache the process handle in the exit-code self-test.'}
+  $exitTest.WaitForExit();$exitTest.Refresh()
+  $exitTestCode=$exitTest.ExitCode
+  if($null -eq $exitTestCode -or [int]$exitTestCode -ne 23){Stop-Safely "Start-Process exit-code self-test failed; expected 23, got '$exitTestCode'. Native probe was not started."}
+  Write-PreflightLog 'Start-Process exit-code self-test: PASS (expected 23, received 23).'
+
   if(-not(Test-Path -LiteralPath $ModelPath -PathType Leaf)){Stop-Safely "Model not found: $ModelPath"}
   if(-not(Test-Path -LiteralPath $RuntimeDir -PathType Container)){Stop-Safely "Runtime folder not found: $RuntimeDir"}
   foreach($p in @($source,(Join-Path $include 'llama.h'),(Join-Path $ggmlInclude 'ggml.h'),(Join-Path $ggmlInclude 'ggml-alloc.h'),$dll,$server,(Join-Path $RuntimeDir 'ggml-cuda.dll'))){
@@ -106,6 +120,10 @@ exit /b %errorlevel%
   $argLine='--runtime-dir "'+$RuntimeDir+'" --model "'+$ModelPath+'" --report "'+$probeReport+'"'
   Write-PreflightLog "Launching native probe with working directory set to runtime folder: $RuntimeDir"
   $proc=Start-Process -FilePath $probeExe -ArgumentList $argLine -WorkingDirectory $RuntimeDir -PassThru -NoNewWindow -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+  # Cache the OS handle immediately. This is required for reliable ExitCode
+  # retrieval with Start-Process -NoNewWindow on affected PowerShell versions.
+  $procHandle=$proc.Handle
+  if($null -eq $procHandle -or $procHandle -eq [IntPtr]::Zero){Stop-Safely 'Could not cache the native probe process handle.'}
   $peakWorkingMB=0;$peakPrivateMB=0;$peakProcessGpuMB=0;$gpuSamples=0;$peakTotalGpuUsedMB=$gpuBefore.UsedMB
   while(-not $proc.HasExited){
     $proc.Refresh();$p=Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
@@ -115,7 +133,12 @@ exit /b %errorlevel%
     Start-Sleep -Milliseconds 750
   }
   $proc.WaitForExit();$proc.Refresh()
-  $probeExitCode=$proc.ExitCode
+  $probeExitCodeRaw=$proc.ExitCode
+  $probeExitCode=$null
+  $probeExitCodeText='unknown'
+  if($null -ne $probeExitCodeRaw){
+    try{$probeExitCode=[int]$probeExitCodeRaw;$probeExitCodeText=[string]$probeExitCode}catch{}
+  }
   $modelHash1=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $dllHash1=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
   $serverHash1=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -126,7 +149,9 @@ exit /b %errorlevel%
     "model_sha256_before=$modelHash0","model_sha256_after=$modelHash1","model_file_unchanged=$($modelHash0 -eq $modelHash1)",
     "llama_dll_sha256_before=$dllHash0","llama_dll_sha256_after=$dllHash1","llama_dll_unchanged=$($dllHash0 -eq $dllHash1)",
     "llama_server_sha256_before=$serverHash0","llama_server_sha256_after=$serverHash1","llama_server_unchanged=$($serverHash0 -eq $serverHash1)",
-    "llama_server_version=$versionText","probe_working_directory=$RuntimeDir","process_exit_code=$probeExitCode",
+    "llama_server_version=$versionText","probe_working_directory=$RuntimeDir","probe_process_id=$($proc.Id)",
+    "probe_process_handle_cached=true","process_exit_code=$probeExitCodeText",
+    "process_exit_code_status=$(if($null -ne $probeExitCode){'captured'}else{'unknown'})",
     "free_vram_before_mb=$($gpuBefore.FreeMB)","total_vram_used_before_mb=$($gpuBefore.UsedMB)","peak_total_vram_used_mb=$peakTotalGpuUsedMB",
     "free_vram_after_mb=$(if($gpuAfter){$gpuAfter.FreeMB}else{'unknown'})",
     "peak_probe_process_vram_mb=$(if($gpuSamples -gt 0){$peakProcessGpuMB}else{'unknown'})","probe_gpu_memory_samples=$gpuSamples",
@@ -135,8 +160,15 @@ exit /b %errorlevel%
     "probe_report=$probeReport","stdout_log=$stdoutLog","stderr_log=$stderrLog"
   )|Set-Content -LiteralPath $summary -Encoding UTF8
   if($modelHash0 -ne $modelHash1 -or $dllHash0 -ne $dllHash1 -or $serverHash0 -ne $serverHash1){Stop-Safely 'A model/runtime file hash changed. Treat run as invalid; preserve reports.'}
-  Add-Content -LiteralPath $summary -Value "status=completed" -Encoding UTF8
-  if($probeExitCode -eq 0){Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green}else{Write-Host "Native probe exit code $probeExitCode. Inspect report; do not retry blindly." -ForegroundColor Yellow}
+  $runStatus=if($null -ne $probeExitCode){'completed'}else{'completed_exit_code_unknown'}
+  Add-Content -LiteralPath $summary -Value "status=$runStatus" -Encoding UTF8
+  if($null -eq $probeExitCode){
+    Write-Host 'Native probe process ended, but its exit code could not be captured. Inspect overall_gate in probe-report.txt; do not infer an exit code.' -ForegroundColor Yellow
+  }elseif($probeExitCode -eq 0){
+    Write-Host 'Native probe completed: exit code 0.' -ForegroundColor Green
+  }else{
+    Write-Host "Native probe exit code $probeExitCode. Inspect report; do not retry blindly." -ForegroundColor Yellow
+  }
   Write-Host ([Environment]::NewLine+"Reports saved to: $reportDir")
   Write-Host 'Send probe-report.txt, run-summary.txt and stderr.log as text. compile.log is useful if compilation fails.'
 }catch{
