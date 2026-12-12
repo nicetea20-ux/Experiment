@@ -35,13 +35,17 @@
 
 ## Последовательность
 
-1. **Preflight:** проверить версию/commit server, нужные DLL, наличие GPU-инструментов, отсутствие работающего llama-server, свободные RAM/VRAM и MSVC x64. При невыполнении условия — остановка.
-2. **Build:** собрать отдельный native host по публичным заголовкам b12811 и динамически загрузить уже установленный `llama.dll`. Import library и пересборка runtime не нужны.
+**Два отдельных этапа запуска обязательны.** Обычный `RUN_DYN4B2.bat` без флагов выполняет только preflight и завершается до компиляции native host и загрузки модели. Полный запуск требует отдельного явного `-RunProbe` и согласия после проверки preflight-отчёта.
+
+1. **Static preflight:** если пути не переданы параметрами, пользователь выбирает GGUF-файл и папку runtime через Windows dialogs. Launcher проверяет необходимые файлы, точную версию `llama-server.exe` (**build 12811 / commit 00d5c142c**), наличие CUDA DLLs и MSVC x64, отсутствие работающего `llama-server.exe`, свободную RAM/VRAM. Этот этап не хеширует многогигабайтную модель, не компилирует native host, не загружает модель и не запускает CUDA inference. При неверной версии или нехватке ресурсов — остановка. Результат записывается в `run-summary.txt`.
+2. **Explicit native run:** только `RUN_DYN4B2.bat -RunProbe` после отдельного согласия повторяет preflight, вычисляет исходные SHA-256 и собирает отдельный native host по публичным заголовкам b12811. Import library и пересборка runtime не нужны.
 3. **Baseline + capture:** загрузить локальный GGUF, создать маленький context, вычислить logits одного BOS-токена и захватить вход layer 0.
 4. **No-op replay:** передать тот же вектор через `llama_batch_ext_add_embd`; сравнить все logits с token baseline.
 5. **Controls:** проверить нулевой и детерминированный ненулевой вектор с таким же RMS. Оба должны давать конечные logits; ненулевой должен измеримо изменить logits. Нулевой вектор не считается no-op.
 6. **Repeatability/state reset:** повторить replay и вычислить baseline заново после очистки sequence memory.
 7. **Integrity/resources:** сравнить SHA-256 GGUF, `llama.dll` и `llama-server.exe` до/после; измерить RAM/VRAM и сохранить строку фактического GPU offload, если llama.cpp её выведет.
+
+Параметры `-ModelPath` и `-RuntimeDir` позволяют передать оба пути явно. Если путь не задан, открывается соответствующий file/folder picker. Путь runtime не определяется по имени установленного приложения: решающим является реальный вывод `llama-server.exe --version`. Актуальный b13146 не является допустимой заменой b12811 в этом fixture.
 
 ## Backend discovery в отдельном host
 
@@ -49,6 +53,8 @@
 
 ## Диагностика launcher
 
+- Launcher больше не содержит жёсткого пути в старую папку ReadyToExtract: пути к GGUF и runtime передаются явно или выбираются через Windows dialogs.
+- Обычный запуск безопасен по умолчанию и завершает только static preflight. Для компиляции и загрузки модели требуется явный `-RunProbe`; этот режим нельзя использовать до просмотра preflight-отчёта и отдельного согласия.
 - Вывод `llama-server.exe --version` сохраняется в `version.stdout.txt` и `version.stderr.txt`; текст из stderr не должен трактоваться как ошибка сам по себе.
 - Вывод MSVC сохраняется в `compile.stdout.txt`, `compile.stderr.txt` и объединённом для чтения `compile.log`.
 - `preflight.log` и начальный `run-summary.txt` создаются до проверок, поэтому ранняя остановка не должна оставлять пустую папку.

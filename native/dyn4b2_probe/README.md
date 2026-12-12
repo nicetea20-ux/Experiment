@@ -4,16 +4,14 @@
 
 ## Запуск
 
-1. В AI Girlfriend Next выгрузи модель или закрой приложение. Скрипт откажется работать, пока запущен любой `llama-server.exe`; он никогда не завершает процессы самостоятельно.
-2. Закрой игры и другие тяжёлые GPU-приложения. Preflight требует не менее 5 000 MB свободной VRAM и 4 096 MB свободной RAM.
-3. Распакуй папку и запусти `RUN_DYN4B2.bat`.
-4. Скрипт соберёт небольшой native host установленным MSVC x64, затем загрузит уже имеющийся `llama.dll` и локальный GGUF. Native host запускается с рабочим каталогом, равным RuntimeDir, чтобы штатный механизм b12811 обнаружил `ggml-cuda.dll`. Ничего не скачивает.
-5. Текстовые отчёты будут в `%LOCALAPPDATA%\AI-Girlfriend-DYN4B2\reports\<timestamp>\`. Даже при остановке на preflight там останутся `preflight.log` и `run-summary.txt`.
-6. Если компиляция не началась или завершилась ошибкой, сохрани `compile.log`; stdout/stderr версии и компилятора записываются раздельно.
+1. Распакуй автономный пакет и запусти `RUN_DYN4B2.bat`. **Обычный запуск выполняет только статический preflight** — модель не загружается, native host не компилируется, CUDA inference не начинается.
+2. Выбери точный файл `RUadapt Q4_K_M.gguf` и папку runtime, в которой лежат `llama.dll`, `llama-server.exe`, `ggml-cuda.dll` и CUDA runtime DLLs. Путь можно также передать явно: `RUN_DYN4B2.bat -ModelPath "C:\\...\\RUadapt Q4_K_M.gguf" -RuntimeDir "C:\\...\\Engine\\runtime"`.
+3. Preflight проверит версию сервера и остановится, если это не **llama.cpp b12811 / commit 00d5c142c**. Не выбирай обновлённый b13146 runtime. Стабильная AI Girlfriend v0.2.1 была собрана с b12811; если её runtime сохранился на ПК, выбирай её папку `Engine\\runtime`.
+4. Также проверяются отсутствие работающего `llama-server.exe`, запас не менее 5 000 MB свободной VRAM и 4 096 MB свободной RAM, а также MSVC x64. Отчёт preflight сохраняется в `%LOCALAPPDATA%\\AI-Girlfriend-DYN4B2\\reports\\<timestamp>\\run-summary.txt`.
+5. **Не запускай native probe до проверки отчёта и отдельного согласия.** Только после этого запускается `RUN_DYN4B2.bat -RunProbe`; preflight будет выполнен повторно перед компиляцией и загрузкой модели.
+6. Для отдельной проверки исправления PowerShell можно по-прежнему запускать `TEST_EXITCODE.bat` или `RUN_DYN4B2.bat -ExitCodeSelfTestOnly`. Это не загружает модель и не использует GPU.
 
-Для разбора успешного запуска понадобятся `probe-report.txt`, `run-summary.txt` и `stderr.log`. При ранней остановке — прежде всего `preflight.log` и `run-summary.txt`. Передавай текстом, без скриншотов.
-
-## Проверки
+Пакет автономен: он содержит собственные исходники probe и заголовки b12811. Experiment Workbench и его Python-среда для этого native запуска не нужны.
 
 - Наличие нужных экспортов установленного b12811 DLL.
 - Реальная архитектура и размерность модели; первая версия probe намеренно принимает только metadata `qwen3`.
