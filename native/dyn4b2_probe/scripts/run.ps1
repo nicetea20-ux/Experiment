@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
-  [string]$ModelPath=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Models\RUadapt Q4_K_M.gguf'),
-  [string]$RuntimeDir=(Join-Path $env:USERPROFILE 'Downloads\AI-Girlfriend-Next-Windows-x64-ReadyToExtract\AI_Girlfriend\Engine\runtime'),
+  [string]$ModelPath,
+  [string]$RuntimeDir,
+  [switch]$RunProbe,
   [switch]$ExitCodeSelfTestOnly
 )
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
@@ -25,7 +26,6 @@ $root=Split-Path -Parent $PSScriptRoot
 $source=Join-Path $root 'src\probe.cpp'
 $include=Join-Path $root 'vendor\llama-b12811\include'
 $ggmlInclude=Join-Path $root 'vendor\llama-b12811\ggml\include'
-$dll=Join-Path $RuntimeDir 'llama.dll';$server=Join-Path $RuntimeDir 'llama-server.exe'
 $reportRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\reports'
 $buildRoot=Join-Path $env:LOCALAPPDATA 'AI-Girlfriend-DYN4B2\build'
 New-Item -ItemType Directory -Force -Path $reportRoot,$buildRoot|Out-Null
@@ -77,6 +77,36 @@ try{
     return
   }
 
+  # Resolve only the two external inputs. The probe package itself contains
+  # its b12811 headers/source; it does not depend on an installed Workbench.
+  if([string]::IsNullOrWhiteSpace($ModelPath) -or [string]::IsNullOrWhiteSpace($RuntimeDir)){
+    Add-Type -AssemblyName System.Windows.Forms
+  }
+  if([string]::IsNullOrWhiteSpace($ModelPath)){
+    $modelPicker=New-Object System.Windows.Forms.OpenFileDialog
+    try{
+      $modelPicker.Title='Выбери точный файл RUadapt Q4_K_M.gguf'
+      $modelPicker.Filter='GGUF model (*.gguf)|*.gguf|All files (*.*)|*.*'
+      $modelPicker.Multiselect=$false
+      $modelPicker.CheckFileExists=$true
+      $modelPicker.InitialDirectory=[Environment]::GetFolderPath('UserProfile')
+      if($modelPicker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK){Stop-Safely 'Model selection was cancelled. No model was loaded.'}
+      $ModelPath=$modelPicker.FileName
+    }finally{$modelPicker.Dispose()}
+  }
+  if([string]::IsNullOrWhiteSpace($RuntimeDir)){
+    $runtimePicker=New-Object System.Windows.Forms.FolderBrowserDialog
+    try{
+      $runtimePicker.Description='Выбери папку llama.cpp b12811 runtime с llama.dll, llama-server.exe и ggml-cuda.dll'
+      $runtimePicker.ShowNewFolderButton=$false
+      $runtimePicker.SelectedPath=$env:LOCALAPPDATA
+      if($runtimePicker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK){Stop-Safely 'Runtime selection was cancelled. No model was loaded.'}
+      $RuntimeDir=$runtimePicker.SelectedPath
+    }finally{$runtimePicker.Dispose()}
+  }
+  $dll=Join-Path $RuntimeDir 'llama.dll';$server=Join-Path $RuntimeDir 'llama-server.exe'
+  Write-PreflightLog "Selected GGUF: $ModelPath"
+  Write-PreflightLog "Selected runtime folder: $RuntimeDir"
   if(-not(Test-Path -LiteralPath $ModelPath -PathType Leaf)){Stop-Safely "Model not found: $ModelPath"}
   if(-not(Test-Path -LiteralPath $RuntimeDir -PathType Container)){Stop-Safely "Runtime folder not found: $RuntimeDir"}
   foreach($p in @($source,(Join-Path $include 'llama.h'),(Join-Path $ggmlInclude 'ggml.h'),(Join-Path $ggmlInclude 'ggml-alloc.h'),$dll,$server,(Join-Path $RuntimeDir 'ggml-cuda.dll'))){
@@ -103,15 +133,36 @@ try{
   $os=Get-CimInstance Win32_OperatingSystem;$freeRamMB=[math]::Floor($os.FreePhysicalMemory/1024)
   Write-PreflightLog "Available memory: VRAM=$($gpuBefore.FreeMB) MB; RAM=$freeRamMB MB."
   if($freeRamMB -lt 4096){Stop-Safely "Only $freeRamMB MB RAM is free; need at least 4096 MB."}
-  $modelHash0=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
-  $dllHash0=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
-  $serverHash0=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
   $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   if(-not(Test-Path -LiteralPath $vswhere -PathType Leaf)){Stop-Safely 'Visual Studio Installer vswhere.exe not found.'}
   $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
   if($LASTEXITCODE -ne 0 -or -not $vs){Stop-Safely 'MSVC x64 C++ toolchain not found.'}
   $vsDevCmd=Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
   if(-not(Test-Path -LiteralPath $vsDevCmd -PathType Leaf)){Stop-Safely 'VsDevCmd.bat not found.'}
+  if(-not $RunProbe){
+    @(
+      'DYN4B2_NATIVE_PROBE_PREFLIGHT',
+      "timestamp=$((Get-Date).ToString('o'))",
+      "model_path=$ModelPath",
+      "runtime_dir=$RuntimeDir",
+      "llama_server_version=$($versionText -replace '[\r\n]+',' ')",
+      "free_vram_before_mb=$($gpuBefore.FreeMB)",
+      "free_ram_before_mb=$freeRamMB",
+      'msvc_x64=available',
+      'native_probe_started=false',
+      'model_loaded=false',
+      'compile_started=false',
+      'status=preflight_passed'
+    )|Set-Content -LiteralPath $summary -Encoding UTF8
+    Write-PreflightLog 'Static preflight PASSED. No model was loaded, no native probe was compiled, and no CUDA inference was started.'
+    Write-Host "STATIC PREFLIGHT PASSED. Report: $summary" -ForegroundColor Green
+    Write-Host 'Do not add -RunProbe until the report and exact model/runtime pair have been reviewed and separate approval is given.'
+    return
+  }
+  Write-PreflightLog 'Explicit -RunProbe flag detected; continuing to the bounded native probe.'
+  $modelHash0=(Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $dllHash0=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+  $serverHash0=(Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash.ToLowerInvariant()
   $compileCmd=Join-Path $buildRoot 'compile-probe.cmd'
   @"
 @echo off
